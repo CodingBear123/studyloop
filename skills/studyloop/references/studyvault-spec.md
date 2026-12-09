@@ -10,6 +10,7 @@ StudyVault/
 ├── Learning Dashboard.md        GENERATED from concepts/ by `studyvault.py recompute`
 ├── tasks.json                   to-do list / study plan shown on the page (optional)
 ├── .chats/<id>.json             Ask threads saved by the page (hidden from Obsidian)
+├── .rounds/<round_id>.json      submitted rounds as the page showed them, so they can be reopened
 ├── 00-Dashboard/                MOC, Quick Reference, Exam Traps, Exam Blueprint (optional)
 ├── 01-<Area-Folder>/            notes for one area + one "<NN> Practice - <Title>.md"
 ├── ...

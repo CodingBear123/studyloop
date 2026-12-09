@@ -8,13 +8,15 @@ reopen it after a reload.
 
 Claude Code keeps every session as `~/.claude/projects/<folder with non-alphanumerics as dashes>/<uuid>.jsonl`
 (override the projects folder with STUDY_CLAUDE_PROJECTS). A session belongs to a vault when the folder it was
-started in is the vault's course folder (the one holding StudyVault/) or a folder inside it. Sessions are only
-read, never changed.
+started in is the vault's course folder (the one holding StudyVault/) or a folder inside it. Sessions are read,
+and deleted only when the person deletes them on the page (never one written to in the last minute: it may be open).
 """
 import json
 import os
 import re
 import secrets
+import shutil
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -248,6 +250,28 @@ class Sessions:
                         "updated": local_time(m["updated"] or m["started"] or ""), "messages": m["messages"],
                         "cwd": m["cwd"]})
         return out
+
+    def find(self, sid):
+        """The session file of this folder with that id, or None."""
+        if not UUID_RE.match(sid or ""):
+            raise ValueError("unknown chat")
+        for p in self.files():
+            if p.stem == sid and inside(self.meta(p)["cwd"], self.folder):
+                return p
+        return None
+
+    def delete(self, sid, idle=60):
+        """Remove a session from Claude Code's history (its .jsonl and the folder of the same name next to it)."""
+        p = self.find(sid)
+        if p is None:
+            raise ValueError("unknown chat")
+        if time.time() - p.stat().st_mtime < idle:
+            raise ValueError("this Claude Code session is still in use; close it first")
+        p.unlink()
+        side = p.with_suffix("")
+        if side.is_dir() and side.parent == p.parent:
+            shutil.rmtree(side, ignore_errors=True)
+        self.cache.pop(p, None)
 
     def get(self, sid):
         if not UUID_RE.match(sid or ""):

@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -489,6 +490,73 @@ class ServerTests(unittest.TestCase):
                 self.app.chat("ask", "../studyvault")
             self.app.asks.delete(ask["id"])
             self.assertEqual([c["source"] for c in self.app.chats()["chats"]], ["code"])
+        finally:
+            server.run_llm = real
+            del os.environ["STUDY_CLAUDE_PROJECTS"]
+
+    def test_submitted_rounds_reopen_and_link_their_chats(self):
+        self.app.v.put_bank("closures", {"questions": [
+            {"id": "c-2", "type": "open", "concept": "cell objects", "prompt": "What is a cell?",
+             "model_answer": "a shared box"}]})
+        r = self.app.sample_round(["closures"], 4, None)
+        rid = r["id"]
+        self.assertIsNone(self.app.review(rid))
+        self.app.save_results({"round_id": rid, "source": "bank", "title": r["title"], "answers": [
+            {"n": 1, "id": "c-2", "area": "closures", "concept": "cell objects", "type": "open", "text": "a box"}],
+            "page": {"round": r, "answers": [{"text": "a box"}]}})
+        res = sv.load_json(self.app.v.bank_dir / "results" / f"{rid}.json")
+        self.assertNotIn("page", res)  # the snapshot lives in .rounds/, not in the results Claude reads
+        rev = self.app.review(rid)
+        self.assertEqual((rev["round"]["id"], rev["answers"], rev["results"]["tracked"]), (rid, [{"text": "a box"}], False))
+        self.assertEqual([(x["id"], x["to_grade"]) for x in self.app.reviews()], [(rid, 1)])
+        self.app.grade_open({"round_id": rid, "n": 1, "mode": "self", "correct": True})
+        self.assertTrue(self.app.review(rid)["results"]["answers"][0]["recorded"])
+        self.assertEqual(self.app.reviews()[0]["to_grade"], 0)
+        with self.assertRaises(ValueError):
+            self.app.review("../x")
+        self.assertEqual(self.app.v.check()[0], [])
+        os.environ["STUDY_CLAUDE_PROJECTS"] = str(Path(self.tmp.name) / "none")
+        real = server.run_llm
+        server.run_llm = lambda *a, **k: "ok"
+        try:
+            self.app.ask({"message": "why?", "key": f"r:{rid}:0", "question": {"prompt": "What is a cell?"}})
+            self.app.ask({"message": "and this?", "key": "r:bank-19990101-000000:2", "question": {"prompt": "x"}})
+            rows = {c["round"]: c for c in self.app.chats()["chats"]}
+            self.assertEqual((rows[rid]["q"], rows[rid]["round_saved"]), (1, True))
+            self.assertEqual((rows["bank-19990101-000000"]["q"], rows["bank-19990101-000000"]["round_saved"]), (3, False))
+        finally:
+            server.run_llm = real
+            del os.environ["STUDY_CLAUDE_PROJECTS"]
+
+    def test_deleting_chats_one_or_many(self):
+        course = self.app.v.path.parent
+        projects = Path(self.tmp.name) / "projects"
+        d = projects / chats_mod.encode_dir(course)
+        d.mkdir(parents=True)
+        line = json.dumps({"type": "user", "cwd": str(course), "timestamp": "2026-12-01T10:00:00Z",
+                           "message": {"role": "user", "content": "hi"}})
+        old, busy = "0b5e6c2a-1111-4222-8333-444455556666", "1b5e6c2a-1111-4222-8333-444455556666"
+        for sid in (old, busy):
+            (d / f"{sid}.jsonl").write_text(line + "\n")
+        (d / old / "subagents").mkdir(parents=True)
+        os.utime(d / f"{old}.jsonl", (time.time() - 3600, time.time() - 3600))
+        os.environ["STUDY_CLAUDE_PROJECTS"] = str(projects)
+        real = server.run_llm
+        server.run_llm = lambda *a, **k: "ok"
+        try:
+            ids = [self.app.ask({"message": f"q{i}", "key": f"n:{i}"})["thread_id"] for i in range(3)]
+            self.assertEqual(len(self.app.chats()["chats"]), 5)
+            r = self.app.delete_chats([{"source": "ask", "id": ids[0]}])  # one
+            self.assertEqual((r["deleted"], r["errors"]), (1, []))
+            r = self.app.delete_chats([{"source": "ask", "id": ids[1]}, {"source": "ask", "id": ids[2]},
+                                       {"source": "code", "id": old}, {"source": "code", "id": busy},
+                                       {"source": "code", "id": "../../x"}])  # several; a busy session stays
+            self.assertEqual(r["deleted"], 3)
+            self.assertEqual(sorted(e["id"] for e in r["errors"]), sorted([busy, "../../x"]))
+            self.assertFalse((d / f"{old}.jsonl").exists() or (d / old).exists())
+            self.assertEqual([c["id"] for c in self.app.chats()["chats"]], [busy])
+            with self.assertRaises(ValueError):
+                self.app.delete_chats([])
         finally:
             server.run_llm = real
             del os.environ["STUDY_CLAUDE_PROJECTS"]

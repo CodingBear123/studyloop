@@ -21,7 +21,8 @@ Answer exam-style questions with real, correctly indented code, and see progress
 - Question bank editor with a live preview.
 - Open answers in practice rounds: self-graded against the model answer, or checked by one short headless call to the picked model: Claude (Claude Code), GPT (Codex CLI), Gemini (Gemini CLI) or a local Ollama model. Each provider keeps its own login; the page stores no API keys.
 - Custom exercises: when the five types can't test something (ordering code, trace tables), Claude writes a widget (HTML/CSS/JS) that runs in a sandboxed frame, styled with the page's theme variables and graded on submit.
-- Chats: Ask threads are saved per vault and can be continued; the Claude Code sessions started in the vault's folder are listed next to them, read-only, with a resume command.
+- Chats: Ask threads are saved per vault and can be continued; the Claude Code sessions started in the vault's folder are listed next to them, read-only, with a resume command. On wide screens the list sits in a left rail and an open chat in a right panel. Chats can be deleted one at a time or in batches; a question thread links back to its round.
+- Submitted rounds can be reopened (start page, chat link, or reload) to keep grading open answers.
 - Three themes (Tide, Dark Lab, Soft Garden), switched from the header and remembered in localStorage.
 
 The Pomodoro timer from the first version was removed (2026-11-24): nobody used it.

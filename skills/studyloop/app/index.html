@@ -516,12 +516,6 @@ img.embed { display: block; margin: .5rem 0; }
 .clist { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; padding: 12px; }
 @media (max-width: 860px) { .clist { position: static; max-height: 22rem; } }
 .clist .field { min-height: 36px; margin-bottom: 12px; }
-.clist ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.clist a { display: grid; gap: 4px; padding: 8px 10px; border-radius: var(--r-sm); color: var(--ink); text-decoration: none; }
-@media (hover: hover) { .clist a:hover { background: var(--raised); } }
-.clist a[aria-current="page"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
-.clist .ct { font-size: .875rem; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
-.clist .cm { display: flex; gap: 8px; align-items: center; font-size: .75rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .chip--code { background: var(--slate-soft); color: var(--slate); }
 .chip--ask { background: var(--accent-soft); color: var(--accent-text); }
 .transcript { display: grid; gap: 12px; }
@@ -531,6 +525,49 @@ img.embed { display: block; margin: .5rem 0; }
 .chat-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 16px; }
 .chat-head h2 { flex: 1 1 16rem; margin: 0; font-size: 1.25rem; }
 .chats .ask { margin-top: 0; }
+.chat-tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: -4px 0 12px; }
+.chat-about { margin: 0 0 12px; }
+.cl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.cl-head h2 { font-size: 1.375rem; }
+.cl-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 10px; }
+.btn--danger:not(:disabled) { color: var(--bad); border-color: var(--bad); }
+.btn:disabled { opacity: .5; cursor: default; }
+.cl-list ul, .rounds { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.crow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--r-sm); }
+.crow.is-picking { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 4px; padding-left: 8px; }
+.crow.is-picked { background: var(--accent-soft); }
+.crow > a[data-chat-open], .rounds a { display: grid; gap: 4px; padding: 8px 36px 8px 10px; border-radius: var(--r-sm); color: var(--ink); text-decoration: none; }
+.crow.is-picking > a[data-chat-open] { padding-right: 10px; }
+@media (hover: hover) { .crow > a[data-chat-open]:hover, .rounds a:hover { background: var(--raised); } }
+.crow > a[aria-current="page"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+.crow .ct, .rounds .ct { font-size: .875rem; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.crow .cm, .rounds .cm { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: .75rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.crow__del { position: absolute; top: 4px; right: 2px; width: 30px; height: 30px; opacity: 0; transition: opacity var(--fast) var(--ease); }
+.crow__del svg { width: 15px; height: 15px; }
+.crow:hover .crow__del, .crow:focus-within .crow__del { opacity: 1; }
+@media (hover: none) { .crow__del { opacity: 1; } }
+.crow__round { justify-self: start; margin: -2px 0 6px 10px; font-size: .75rem; }
+.qcard.flash { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow 400ms var(--ease); }
+
+/* wide screens: the chat list in the empty space on the left, an open chat on the right */
+.rail, .cpanel { display: none; }
+@media (min-width: 1280px) {
+  body { padding-left: 288px; }
+  .rail { display: flex; flex-direction: column; position: fixed; inset: 0 auto 0 0; width: 288px; padding: 20px 12px 12px; z-index: 6;
+    background: var(--surface); border-right: 1px solid var(--line); }
+  .rail .cl-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin: 0 -4px; padding: 0 4px; }
+  .rail .field { min-height: 36px; margin-bottom: 12px; }
+  .chats { grid-template-columns: minmax(0, 1fr); }
+  .chats > .clist { display: none; }
+}
+@media (min-width: 1680px) {
+  body.has-panel { padding-right: 440px; }
+  .cpanel:not([hidden]) { display: flex; flex-direction: column; position: fixed; inset: 0 0 0 auto; width: 440px; z-index: 6;
+    background: var(--surface); border-left: 1px solid var(--line); }
+  .cpanel__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 20px 32px; }
+  .cpanel .chat-head h2 { font-size: 1.125rem; }
+  .cpanel .ask { margin-top: 0; }
+}
 
 /* highlight.js: the same five muted inks as the callouts, nothing brighter. Every token starts as ink, so
    classes the CDN theme colours for light backgrounds (subst, operator, name...) never go dark-on-dark */
@@ -560,6 +597,7 @@ img.embed { display: block; margin: .5rem 0; }
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3"/></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5c-.8 0-1.5.7-1.5 1.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v15h5.5c.8 0 1.5.7 1.5 1.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 7V4.5h4V7M6.5 7l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
   <symbol id="i-ask" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></symbol>
 </svg>
 
@@ -585,6 +623,8 @@ img.embed { display: block; margin: .5rem 0; }
   </div>
 </div>
 <main id="app"></main>
+<aside class="rail" id="rail" aria-label="Chats"></aside>
+<aside class="cpanel" id="cpanel" aria-label="Open chat" hidden><div class="cpanel__body"></div></aside>
 <dialog class="drawer" id="drawer" aria-label="Note">
   <div class="drawer__bar"><button class="icon-btn" id="dr-back" aria-label="Back to the previous note" hidden><svg aria-hidden="true"><use href="#i-back"/></svg></button>
     <p class="meta grow" id="dr-where"></p><button type="button" class="btn btn--sm" id="dr-ask" hidden aria-expanded="false"><svg aria-hidden="true"><use href="#i-ask"/></svg><span data-ai="Ask {ai}">Ask Claude</span></button><a class="link-btn" id="dr-obsidian" href="#">Open in Obsidian</a>
@@ -669,7 +709,12 @@ const say = plain => plain;
 let LANG = "en";
 const DE = {
   "Chats": "Chats", "Chat": "Chat", "Filter chats": "Chats filtern", "Pick a chat on the left.": "Wähle links einen Chat.",
-  "No chat matches.": "Kein Chat passt.", "No chats yet. Ask Claude about a question or a note, or run /studyloop in this folder.": "Noch keine Chats. Frag Claude zu einer Frage oder Notiz, oder starte /studyloop in diesem Ordner.",
+  "No chat matches.": "Kein Chat passt.", "Select": "Auswählen", "Done": "Fertig", "Select all": "Alle auswählen", "Select none": "Keine auswählen",
+  "Delete chat": "Chat löschen", "this chat": "diesen Chat", "Close the chat": "Chat schliessen", "Open chat": "Offener Chat",
+  "The round wasn't saved, so it can't be reopened.": "Die Runde wurde nicht gespeichert und lässt sich nicht wieder öffnen.",
+  "The Claude Code session is removed from Claude Code too: claude --resume can't open it anymore.": "Die Claude-Code-Sitzung wird auch aus Claude Code entfernt: claude --resume kann sie nicht mehr öffnen.",
+  "Recent rounds": "Letzte Runden", "Reopen one to see it again or grade open answers": "Öffne eine, um sie nochmals anzusehen oder offene Antworten zu bewerten",
+  "this round wasn't saved": "diese Runde wurde nicht gespeichert", "this Claude Code session is still in use; close it first": "diese Claude-Code-Sitzung ist noch in Gebrauch; schliess sie zuerst", "No chats yet. Ask Claude about a question or a note, or run /studyloop in this folder.": "Noch keine Chats. Frag Claude zu einer Frage oder Notiz, oder starte /studyloop in diesem Ordner.",
   "Copy resume command": "Befehl zum Fortsetzen kopieren", "Copied: paste it into a terminal": "Kopiert: im Terminal einfügen", "Copy this command:": "Kopiere diesen Befehl:",
   "Ask thread": "Frage-Verlauf", "Claude Code session": "Claude-Code-Sitzung", "Open the note": "Notiz öffnen",
   "Delete this Ask thread? This can't be undone.": "Diesen Verlauf löschen? Das lässt sich nicht rückgängig machen.",
@@ -740,6 +785,11 @@ const DE = {
   "That isn't a Claude model ID (they start with claude-)": "Das ist keine Claude-Modell-ID (die beginnen mit claude-)",
 };
 const DE_PAT = [
+  [/^No chats yet\. Ask (\S+) about a question or a note, or run \/studyloop in this folder\.$/, "Noch keine Chats. Frag $1 zu einer Frage oder Notiz, oder starte /studyloop in diesem Ordner."],
+  [/^Open the round at Q(\d+)$/, "Runde bei F$1 öffnen"], [/^(\d+) to grade$/, "$1 zu bewerten"], [/^Delete (\d+)$/, "$1 löschen"],
+  [/^Deleted (\d+) chats$/, "$1 Chats gelöscht"], [/^(\d+) chats$/, "$1 Chats"], [/^Deleted (\d+); not deleted: (.*)$/s, (_, n, e) => `${n} gelöscht; nicht gelöscht: ${tr(e)}`],
+  [/^Delete (.+)\? This can't be undone\.$/, (_, w) => `${tr(w)} löschen? Das lässt sich nicht rückgängig machen.`],
+  [/^(\d+) Claude Code sessions are removed from Claude Code too: claude --resume can't open them anymore\.$/, "$1 Claude-Code-Sitzungen werden auch aus Claude Code entfernt: claude --resume kann sie nicht mehr öffnen."],
   [/^“(.*)” isn't in this vault$/s, "„$1“ ist nicht in diesem Vault"], [/^Read: (.*)$/s, "Nachlesen: $1"], [/^(.*) \+(\d+) more$/s, "$1 +$2 weitere"],
   [/^(.+) \(newest\)$/, "$1 (neuestes)"], [/^(.+) is thinking…$/, "$1 denkt nach…"], [/^(.+) is reading your answer…$/, "$1 liest deine Antwort…"],
   [/^(\S+) reads this note\. Enter sends, Shift\+Enter adds a line\.$/, "$1 liest diese Notiz. Enter sendet, Shift+Enter gibt eine neue Zeile."],
@@ -1224,12 +1274,7 @@ const asks = {};
 const askState = k => asks[k] ||= { msgs: [], draft: "", busy: false, err: "", open: false, ctx: {}, tid: null, loaded: false };
 // Ask threads are saved per vault (.chats/); key -> id of the latest saved thread, so a box reopens it after a reload.
 let savedThreads = {};
-async function loadSavedThreads() {
-  savedThreads = {};
-  try {
-    for (const c of (await api("/api/chats")).chats) if (c.source === "ask" && c.key && !savedThreads[c.key]) savedThreads[c.key] = c.id;
-  } catch (_) {}
-}
+function loadSavedThreads() { return refreshChats(); }
 // Fill an open, empty box with its saved thread (once).
 async function restoreAsk(k) {
   const s = askState(k);
@@ -1351,8 +1396,7 @@ async function sendAsk(k) {
     const r = await api("/api/ask", { method: "POST", body: JSON.stringify({ ...body, message: text, model: currentModel() }) });
     s.msgs.push({ role: "claude", text: r.answer, model: r.model });
     s.tid = r.thread_id; s.loaded = true; savedThreads[k] = r.thread_id;
-    const row = chatsState.list?.find(c => c.source === "ask" && c.id === r.thread_id);
-    if (row) { row.messages = s.msgs.length; row.updated = new Date().toISOString(); if ($("#clist")) paintChatList(); }
+    refreshChats();
   } catch (e) { s.msgs.pop(); s.draft = text; s.err = e.message === "Failed to fetch" ? "The study server isn't running." : e.message; }
   s.busy = false;
   repaint()?.querySelector("textarea")?.focus();
@@ -1544,10 +1588,11 @@ async function loadProgress() {
 // ---- quiz home ----
 async function renderHome() {
   const app = $("#app");
-  let areas = [], claudeRound = null, tasks = { tasks: [] };
+  let areas = [], claudeRound = null, tasks = { tasks: [] }, recent = [];
   try { [areas, tasks] = await Promise.all([api("/api/areas"), api("/api/tasks")]); }
   catch (e) { app.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   try { claudeRound = await api("/api/round?id=current"); } catch (_) {}
+  try { recent = (await api("/api/reviews")).rounds; } catch (_) {}
   if (view !== "quiz" || round) return;
   const withQs = areas.filter(a => a.count);
   const preset = new Set((new URLSearchParams(location.search).get("area") || "").split(",").filter(Boolean));
@@ -1563,7 +1608,10 @@ async function renderHome() {
           <button class="btn btn--mint" id="go-bank"><svg aria-hidden="true"><use href="#i-play"/></svg>Start 4-question round</button>
           <button class="btn btn--sm" id="all-none" type="button">Select none</button></div>`
       : `<p class="empty">The bank is empty. Add questions under “Question bank”.</p>`}
-    </section></div>
+    </section>
+    ${recent.length ? `<section class="block" aria-labelledby="rr-h"><div class="section-head"><h2 id="rr-h">Recent rounds</h2><p class="meta">Reopen one to see it again or grade open answers</p></div>
+      <ul class="rounds">${recent.map(r => `<li><a href="#" data-review="${esc(r.id)}"><span class="ct">${esc(r.title || r.id)}</span>
+        <span class="cm"><span>${esc(fmtWhen(r.submitted_at))}</span>${r.graded ? `<span>${r.right}/${r.graded}</span>` : ""}${r.to_grade ? `<span class="chip chip--mint">${tr(`${r.to_grade} to grade`)}</span>` : ""}</span></a></li>`).join("")}</ul></section>` : ""}</div>
     <section class="block" aria-labelledby="tasks-h">
       <div class="section-head"><h2 id="tasks-h">To do</h2><p class="meta" id="task-count"></p></div>
       <form class="add" id="add-form" novalidate><label class="sr-only" for="new-text">New task</label>
@@ -1572,6 +1620,7 @@ async function renderHome() {
       <ul class="list" id="list"></ul>
     </section></div>`;
   if (claudeRound) $("#go-claude").onclick = () => startRound(claudeRound);
+  app.querySelectorAll("[data-review]").forEach(a => a.onclick = e => { e.preventDefault(); openReview(a.dataset.review); });
   if (withQs.length) {
     $("#all-none").onclick = () => { const boxes = [...app.querySelectorAll(".area-pick input")]; const on = boxes.some(b => b.checked); boxes.forEach(b => b.checked = !on); $("#all-none").textContent = on ? "Select all" : "Select none"; };
     $("#go-bank").onclick = async () => {
@@ -1615,6 +1664,21 @@ function paintTasks(tasks) {
   };
 }
 
+// A submitted round, as it was shown, with its saved results: open answers can still be graded.
+async function openReview(rid, focus) {
+  let r;
+  try { r = await api("/api/review?id=" + encodeURIComponent(rid)); }
+  catch (e) { toast(e.message); return false; }
+  round = r.round; submitted = { ...r.results, trackedCount: r.results.tracked_count || 0 };
+  answers = round.questions.map((_, i) => (r.answers || [])[i] || {});
+  view = "quiz"; markTab("quiz"); setURL({ review: rid });
+  if (!WIDE_PANEL.matches) { $("#cpanel").hidden = true; document.body.classList.remove("has-panel"); }
+  await renderRound();
+  const card = focus >= 0 && document.querySelectorAll("#app .qcard")[focus];
+  if (card) { card.scrollIntoView({ block: "start", behavior: "smooth" }); card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1600); }
+  else window.scrollTo(0, 0);
+  return true;
+}
 function startRound(r) {
   round = r; submitted = null;
   answers = r.questions.map(() => ({}));
@@ -1631,7 +1695,7 @@ function renderRound() {
     round.questions.map((q, i) => questionHTML(q, i, locked)).join("") +
     (locked ? `<div class="row"><button class="btn btn--mint" id="again"><svg aria-hidden="true"><use href="#i-play"/></svg>Another round</button></div>`
       : `<div class="submit-bar"><button class="btn btn--mint" id="submit"><svg aria-hidden="true"><use href="#i-check"/></svg>Submit answers</button><span class="meta" id="progress"></span></div>`);
-  $("#quit").onclick = () => { if (locked || confirm("Leave this round? Your answers are lost.")) { round = null; setURL({}); render(); } };
+  $("#quit").onclick = () => { if (locked || confirm("Leave this round? Your answers are lost.")) { round = null; submitted = null; setURL({}); render(); } };
   if (!locked) {
     app.querySelectorAll(".opt input").forEach(inp => inp.onchange = () => {
       const i = +inp.dataset.q;
@@ -1793,7 +1857,9 @@ function pasteString() {
 }
 async function saveSubmitted() {
   delete submitted.saveError;
-  try { const r = await api("/api/results", { method: "POST", body: JSON.stringify(submitted) }); submitted.path = r.path; submitted.tracked = r.tracked; submitted.trackedCount = r.tracked_count; }
+  const { saveError, path, trackedCount, ...res } = submitted;
+  const plain = JSON.parse(JSON.stringify(res, (k, v) => k.startsWith("_") ? undefined : v));
+  try { const r = await api("/api/results", { method: "POST", body: JSON.stringify({ ...plain, page: { round, answers } }) }); submitted.path = r.path; submitted.tracked = r.tracked; submitted.trackedCount = r.tracked_count; }
   catch (e) { submitted.saveError = e.message === "Failed to fetch" ? "the study server isn't running" : e.message; }
   await loadProgress();
 }
@@ -1804,6 +1870,7 @@ async function submit() {
   await gradeWidgets();
   submitted = buildResults();
   await saveSubmitted();
+  if (!submitted.saveError) setURL({ review: round.id });
   render(); window.scrollTo(0, 0);
   const c = $(".celebrate"); if (c) c.classList.add("pop");
 }
@@ -2099,83 +2166,183 @@ function openEditor(idx) {
 }
 
 // ---- chats: saved Ask threads and the Claude Code sessions started in the vault's folder ----
-let chatsState = { list: null, folder: "", open: null, filter: "" };  // open: "ask:<id>" or "code:<id>"
+// One list, painted wherever there is a host for it: the side rail (wide screens) and the Chats tab.
+// open: "ask:<id>" or "code:<id>"; sel: the ids ticked in select mode, for deleting several at once.
+let chatsState = { list: null, folder: "", open: null, filter: "", selecting: false, sel: new Set() };
+const WIDE_PANEL = matchMedia("(min-width: 1680px)");
 const fmtWhen = iso => {
   if (!iso) return "";
   const d = new Date(iso), today = dayKey(new Date()) === dayKey(d);
   return today ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 };
 const shellQuote = x => /^[\w@%+=:,./-]+$/.test(x) ? x : "'" + x.replace(/'/g, "'\\''") + "'";
+const chatId = c => c.source + ":" + c.id;
+async function refreshChats() {
+  try {
+    const r = await api("/api/chats");
+    chatsState.list = r.chats; chatsState.folder = r.folder;
+    savedThreads = {};
+    for (const c of r.chats) if (c.source === "ask" && c.key && !savedThreads[c.key]) savedThreads[c.key] = c.id;
+    const have = new Set(r.chats.map(chatId));
+    chatsState.sel.forEach(id => { if (!have.has(id)) chatsState.sel.delete(id); });
+  } catch (_) { if (!chatsState.list) chatsState.list = []; }
+  paintChatList();
+}
+function chatShellHTML() {
+  return `<div class="cl-head"><h2>Chats</h2><button type="button" class="btn btn--sm" data-cl-select>${chatsState.selecting ? "Done" : "Select"}</button></div>
+    <input class="field" data-cl-filter type="search" aria-label="Filter chats" placeholder="Filter chats" value="${esc(chatsState.filter)}" autocomplete="off">
+    <div class="cl-bar" data-cl-bar ${chatsState.selecting ? "" : "hidden"}></div>
+    <div class="cl-list" data-cl-list></div>`;
+}
+function wireChatShell(host) {
+  host.innerHTML = chatShellHTML();
+  host.querySelector("[data-cl-filter]").oninput = e => { chatsState.filter = e.target.value; document.querySelectorAll("[data-cl-filter]").forEach(f => { if (f !== e.target) f.value = e.target.value; }); paintChatList(); };
+  host.onclick = e => {
+    const t = e.target.closest("button, a, input"); if (!t || !host.contains(t)) return;
+    if (t.matches("[data-cl-select]")) { chatsState.selecting = !chatsState.selecting; chatsState.sel.clear(); return paintChatList(); }
+    if (t.matches("[data-cl-all]")) {
+      const vis = visibleChats().map(chatId), all = vis.every(id => chatsState.sel.has(id));
+      vis.forEach(id => all ? chatsState.sel.delete(id) : chatsState.sel.add(id)); return paintChatList();
+    }
+    if (t.matches("[data-cl-delsel]")) return deleteChats([...chatsState.sel]);
+    if (t.matches("[data-chat-del]")) return deleteChats([t.dataset.chatDel]);
+    if (t.matches("[data-chat-round]")) { e.preventDefault(); return openReview(t.dataset.chatRound, +t.dataset.q - 1); }
+    if (t.matches("input[data-chat-pick]")) { t.checked ? chatsState.sel.add(t.dataset.chatPick) : chatsState.sel.delete(t.dataset.chatPick); return paintChatBar(); }
+    if (t.matches("a[data-chat-open]")) {
+      e.preventDefault();
+      if (chatsState.selecting) { const id = t.dataset.chatOpen; chatsState.sel.has(id) ? chatsState.sel.delete(id) : chatsState.sel.add(id); return paintChatList(); }
+      openChat(t.dataset.chatOpen);
+    }
+  };
+}
+function visibleChats() {
+  const f = chatsState.filter.trim().toLowerCase();
+  return (chatsState.list || []).filter(c => !f || c.title.toLowerCase().includes(f));
+}
+function paintChatBar() {
+  const n = chatsState.sel.size, vis = visibleChats();
+  document.querySelectorAll("[data-cl-bar]").forEach(bar => {
+    bar.hidden = !chatsState.selecting;
+    bar.innerHTML = chatsState.selecting ? `<button type="button" class="link-btn" data-cl-all>${vis.length && vis.every(c => chatsState.sel.has(chatId(c))) ? "Select none" : "Select all"}</button>
+      <button type="button" class="btn btn--sm btn--danger" data-cl-delsel ${n ? "" : "disabled"}>${n ? tr(`Delete ${n}`) : "Delete"}</button>` : "";
+  });
+}
+function paintChatList() {
+  document.querySelectorAll("[data-cl-select]").forEach(b => { b.textContent = tr(chatsState.selecting ? "Done" : "Select"); b.setAttribute("aria-pressed", chatsState.selecting); });
+  paintChatBar();
+  const list = chatsState.list, ls = visibleChats();
+  const html = !list ? `<p class="meta"><span class="spin" aria-hidden="true"></span> Loading…</p>` : ls.length ? `<ul>${ls.map(c => {
+    const id = chatId(c), on = chatsState.sel.has(id);
+    return `<li class="crow ${chatsState.selecting ? "is-picking" : ""} ${on ? "is-picked" : ""}">
+      ${chatsState.selecting ? `<input type="checkbox" class="check" data-chat-pick="${esc(id)}" aria-label="${esc(tr("Select") + ": " + (c.title || ""))}" ${on ? "checked" : ""}>` : ""}
+      <a href="#" data-chat-open="${esc(id)}" ${id === chatsState.open ? 'aria-current="page"' : ""}>
+        <span class="ct">${esc(c.title || "(untitled)")}</span>
+        <span class="cm"><span class="chip ${c.source === "code" ? "chip--code" : "chip--ask"}">${c.source === "code" ? "Claude Code" : "Ask"}</span><span>${esc(fmtWhen(c.updated))}</span><span>${c.messages} ${c.messages === 1 ? "message" : "messages"}</span></span></a>
+      ${chatsState.selecting ? "" : `<button type="button" class="icon-btn crow__del" data-chat-del="${esc(id)}" aria-label="${esc(tr("Delete chat") + ": " + (c.title || ""))}"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>`}
+      ${c.round && c.round_saved && !chatsState.selecting ? `<a href="#" class="link-btn crow__round" data-chat-round="${esc(c.round)}" data-q="${c.q}">${tr(`Open the round at Q${c.q}`)}</a>` : ""}</li>`; }).join("")}</ul>`
+    : `<p class="empty">${list.length ? "No chat matches." : ai("No chats yet. Ask {ai} about a question or a note, or run /studyloop in this folder.")}</p>`;
+  document.querySelectorAll("[data-cl-list]").forEach(el => { el.innerHTML = html; });
+}
+// Several chats at once; Claude Code sessions are removed from Claude Code's history too.
+async function deleteChats(ids) {
+  ids = ids.filter(Boolean); if (!ids.length) return;
+  const code = ids.filter(id => id.startsWith("code:")).length;
+  const what = ids.length === 1 ? tr("this chat") : tr(`${ids.length} chats`);
+  let msg = tr(`Delete ${what}? This can't be undone.`);
+  if (code) msg += "\n\n" + tr(code === 1 ? "The Claude Code session is removed from Claude Code too: claude --resume can't open it anymore." : `${code} Claude Code sessions are removed from Claude Code too: claude --resume can't open them anymore.`);
+  if (!confirm(msg)) return;
+  let r;
+  try { r = await api("/api/chat-delete", { method: "POST", body: JSON.stringify({ items: ids.map(id => ({ source: id.slice(0, id.indexOf(":")), id: id.slice(id.indexOf(":") + 1) })) }) }); }
+  catch (e) { return toast(e.message); }
+  const failed = new Set((r.errors || []).map(x => String(x.id)));
+  for (const id of ids) {
+    const raw = id.slice(id.indexOf(":") + 1);
+    if (failed.has(raw)) continue;
+    chatsState.sel.delete(id);
+    if (id.startsWith("ask:")) {
+      for (const [key, tid] of Object.entries(savedThreads)) if (tid === raw) delete savedThreads[key];
+      Object.values(asks).forEach(s => { if (s.tid === raw) { s.tid = null; s.msgs = []; } });
+    }
+    if (chatsState.open === id) closeChat();
+  }
+  if (!chatsState.sel.size) chatsState.selecting = false;
+  toast(r.errors?.length ? tr(`Deleted ${r.deleted}; not deleted: ${r.errors[0].error}`) : tr(r.deleted === 1 ? "Deleted" : `Deleted ${r.deleted} chats`));
+  await refreshChats();
+  if (view === "chats") paintChat($("#cbody"));
+  document.querySelectorAll("[data-ask]").forEach(paintAsk);
+}
+// Wide screens: the chat opens in the right-hand panel, next to whatever is in the middle. Otherwise in the Chats tab.
+function openChat(id) {
+  chatsState.open = id; paintChatList();
+  if (view === "chats") return paintChat($("#cbody"));
+  if (WIDE_PANEL.matches) {
+    const panel = $("#cpanel"); panel.hidden = false; document.body.classList.add("has-panel");
+    return paintChat(panel.querySelector(".cpanel__body"));
+  }
+  setView("chats");
+}
+function closeChat() {
+  chatsState.open = null;
+  $("#cpanel").hidden = true; document.body.classList.remove("has-panel"); $("#cpanel .cpanel__body").innerHTML = "";
+  paintChatList();
+}
 async function renderChats() {
   const app = $("#app");
-  try { const r = await api("/api/chats"); chatsState.list = r.chats; chatsState.folder = r.folder; }
-  catch (e) { app.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  $("#cpanel").hidden = true; document.body.classList.remove("has-panel");
+  app.innerHTML = `<div class="chats"><nav class="block clist" aria-label="Chats"></nav><section class="block" aria-label="Chat" id="cbody"></section></div>`;
+  wireChatShell(app.querySelector(".clist"));
+  if (!chatsState.list) await refreshChats(); else { paintChatList(); refreshChats(); }
   if (view !== "chats") return;
   const want = new URLSearchParams(location.search).get("chat");
   if (!chatsState.open && want) chatsState.open = want;
-  if (!chatsState.list.some(c => c.source + ":" + c.id === chatsState.open)) chatsState.open = chatsState.list[0] ? chatsState.list[0].source + ":" + chatsState.list[0].id : null;
-  app.innerHTML = `<div class="chats"><nav class="block clist" aria-label="Chats">
-      <label class="sr-only" for="cfilter">Filter chats</label><input class="field" id="cfilter" type="search" placeholder="Filter chats" value="${esc(chatsState.filter)}" autocomplete="off">
-      <div id="clist"></div></nav>
-    <section class="block" aria-label="Chat" id="cbody"></section></div>`;
-  $("#cfilter").oninput = e => { chatsState.filter = e.target.value; paintChatList(); };
-  $("#clist").onclick = e => {
-    const a = e.target.closest("a[data-chat]"); if (!a) return;
-    e.preventDefault(); chatsState.open = a.dataset.chat; paintChatList(); paintChat();
-  };
-  paintChatList(); paintChat();
+  if (!chatsState.list.some(c => chatId(c) === chatsState.open)) chatsState.open = chatsState.list[0] ? chatId(chatsState.list[0]) : null;
+  paintChatList(); paintChat($("#cbody"));
 }
-function paintChatList() {
-  const f = chatsState.filter.trim().toLowerCase();
-  const ls = chatsState.list.filter(c => !f || c.title.toLowerCase().includes(f));
-  $("#clist").innerHTML = ls.length ? `<ul>${ls.map(c => { const id = c.source + ":" + c.id; return `<li><a href="#" data-chat="${esc(id)}" ${id === chatsState.open ? 'aria-current="page"' : ""}>
-      <span class="ct">${esc(c.title || "(untitled)")}</span>
-      <span class="cm"><span class="chip ${c.source === "code" ? "chip--code" : "chip--ask"}">${c.source === "code" ? "Claude Code" : "Ask"}</span><span>${esc(fmtWhen(c.updated))}</span><span>${c.messages} ${c.messages === 1 ? "message" : "messages"}</span></span></a></li>`; }).join("")}</ul>`
-    : `<p class="empty">${chatsState.list.length ? "No chat matches." : "No chats yet. Ask Claude about a question or a note, or run /studyloop in this folder."}</p>`;
-}
-async function paintChat() {
-  const body = $("#cbody"); if (!body) return;
-  const id = chatsState.open;
-  setURL(id ? { view: "chats", chat: id } : { view: "chats" });
+async function paintChat(body) {
+  if (!body) return;
+  const id = chatsState.open, inMain = body.id === "cbody";
+  if (inMain) setURL(id ? { view: "chats", chat: id } : { view: "chats" });
+  const close = inMain ? "" : `<button type="button" class="icon-btn" data-chat-close aria-label="Close the chat"><svg aria-hidden="true"><use href="#i-x"/></svg></button>`;
   if (!id) { body.innerHTML = `<p class="empty">Pick a chat on the left.</p>`; return; }
   const [source, cid] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
   body.innerHTML = `<p class="meta"><span class="spin" aria-hidden="true"></span> Loading…</p>`;
   let c; try { c = await api(`/api/chat?source=${source}&id=${encodeURIComponent(cid)}`); }
-  catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  catch (e) { body.innerHTML = `<div class="chat-head"><p class="err grow">${esc(e.message)}</p>${close}</div>`; body.querySelector("[data-chat-close]")?.addEventListener("click", closeChat); return; }
   if (chatsState.open !== id) return;
+  const row = chatsState.list?.find(x => chatId(x) === id);
   if (source === "ask") {
     const k = "t:" + c.id, s = askState(k);
     s.tid = c.id; s.open = true; s.loaded = true;
     if (!s.busy) s.msgs = c.turns.map(m => ({ role: m.role, text: m.text, model: m.model }));
     const note = c.context?.note, q = c.context?.question;
-    body.innerHTML = `<div class="chat-head"><h2>${esc(c.title || "Ask thread")}</h2>
-        ${note?.path ? `<a class="link-btn" href="#" id="chat-note">Open the note</a>` : ""}
-        <button type="button" class="btn btn--sm" id="chat-del">Delete</button></div>
-      ${q?.prompt ? `<p class="meta">About the question: ${esc(String(q.prompt).slice(0, 160))}${String(q.prompt).length > 160 ? "…" : ""}</p>` : ""}
+    body.innerHTML = `<div class="chat-head"><h2>${esc(c.title || "Ask thread")}</h2>${close}</div>
+      <div class="chat-tools">
+        ${row?.round ? row.round_saved ? `<button type="button" class="btn btn--sm" data-chat-round="${esc(row.round)}" data-q="${row.q}">${tr(`Open the round at Q${row.q}`)}</button>`
+          : `<span class="meta">The round wasn't saved, so it can't be reopened.</span>` : ""}
+        ${note?.path ? `<a class="link-btn" href="#" data-chat-note>Open the note</a>` : ""}
+        <button type="button" class="btn btn--sm" data-chat-del="${esc(id)}">Delete</button></div>
+      ${q?.prompt ? `<p class="meta chat-about">About the question: ${esc(String(q.prompt).slice(0, 160))}${String(q.prompt).length > 160 ? "…" : ""}</p>` : ""}
       <div class="ask" data-ask="${esc(k)}"></div>`;
     paintAsk(body.querySelector("[data-ask]"));
-    if (note?.path) $("#chat-note").onclick = e => { e.preventDefault(); notesState.path = note.path; notesState.anchor = note.anchor || ""; setView("notes"); };
-    $("#chat-del").onclick = async () => {
-      if (!confirm("Delete this Ask thread? This can't be undone.")) return;
-      try { await api("/api/chat-delete", { method: "POST", body: JSON.stringify({ id: c.id }) }); } catch (e) { return toast(e.message); }
-      for (const [key, tid] of Object.entries(savedThreads)) if (tid === c.id) delete savedThreads[key];
-      Object.values(asks).forEach(s => { if (s.tid === c.id) { s.tid = null; s.msgs = []; } });
-      chatsState.open = null; toast("Deleted"); renderChats();
+    body.querySelector("[data-chat-note]")?.addEventListener("click", e => { e.preventDefault(); notesState.path = note.path; notesState.anchor = note.anchor || ""; setView("notes"); });
+  } else {
+    const cmd = `cd ${shellQuote(c.cwd || chatsState.folder)} && claude --resume ${c.id}`;
+    body.innerHTML = `<div class="chat-head"><h2>${esc(c.title || "Claude Code session")}</h2>${close}</div>
+      <div class="chat-tools"><button type="button" class="btn btn--sm" data-chat-copy title="${esc(cmd)}">Copy resume command</button>
+        <button type="button" class="btn btn--sm" data-chat-del="${esc(id)}">Delete</button></div>
+      <p class="meta chat-about">Claude Code session in ${esc(c.cwd || "")}. Read-only here; to continue it, paste the command into a terminal.</p>
+      <div class="transcript">${c.turns.map(t => t.role === "tools"
+        ? `<details class="tools"><summary>Used ${t.tools.length} ${t.tools.length === 1 ? "tool" : "tools"}</summary><ul>${t.tools.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`
+        : `<div class="msg msg--${t.role}"><p class="meta">${t.role === "user" ? "You" : "Claude"}${t.at ? " · " + esc(fmtWhen(t.at)) : ""}</p>
+            <div class="prose">${t.role === "user" ? `<p>${esc(t.text).replace(/\n/g, "<br>")}</p>` : renderMD(t.text)}</div></div>`).join("")}</div>`;
+    body.querySelector("[data-chat-copy]").onclick = async () => {
+      try { await navigator.clipboard.writeText(cmd); toast("Copied: paste it into a terminal"); }
+      catch (_) { prompt("Copy this command:", cmd); }
     };
-    return;
   }
-  const cmd = `cd ${shellQuote(c.cwd || chatsState.folder)} && claude --resume ${c.id}`;
-  body.innerHTML = `<div class="chat-head"><h2>${esc(c.title || "Claude Code session")}</h2>
-      <button type="button" class="btn btn--sm" id="chat-copy" title="${esc(cmd)}">Copy resume command</button></div>
-    <p class="meta">Claude Code session in ${esc(c.cwd || "")}. Read-only here; to continue it, paste the command into a terminal.</p>
-    <div class="transcript">${c.turns.map(t => t.role === "tools"
-      ? `<details class="tools"><summary>Used ${t.tools.length} ${t.tools.length === 1 ? "tool" : "tools"}</summary><ul>${t.tools.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`
-      : `<div class="msg msg--${t.role}"><p class="meta">${t.role === "user" ? "You" : c.source === "code" ? "Claude" : esc(whoName(t.model))}${t.at ? " · " + esc(fmtWhen(t.at)) : ""}</p>
-          <div class="prose">${t.role === "user" ? `<p>${esc(t.text).replace(/\n/g, "<br>")}</p>` : renderMD(t.text)}</div></div>`).join("")}</div>`;
-  $("#chat-copy").onclick = async () => {
-    try { await navigator.clipboard.writeText(cmd); toast("Copied: paste it into a terminal"); }
-    catch (_) { prompt("Copy this command:", cmd); }
-  };
+  body.querySelector("[data-chat-close]")?.addEventListener("click", closeChat);
+  body.querySelector("[data-chat-del]").onclick = () => deleteChats([id]);
+  body.querySelector("[data-chat-round]")?.addEventListener("click", e => openReview(e.currentTarget.dataset.chatRound, +e.currentTarget.dataset.q - 1));
 }
 
 function setURL(extra) { history.replaceState(null, "", "?" + new URLSearchParams({ vault, ...extra }).toString()); }
@@ -2262,14 +2429,18 @@ async function checkUpdate() {
     round = null; bankState = { areas: [], slug: null, bank: null, editing: null };
     notesTree = null; noteCache.clear(); notesState = { path: null, anchor: "", filter: "" };
     for (const k in asks) delete asks[k];
-    chatsState = { list: null, folder: "", open: null, filter: "" };
+    chatsState = { list: null, folder: "", open: null, filter: "", selecting: false, sel: new Set() };
+    closeChat();
     await Promise.all([loadNames(), loadProgress(), loadSavedThreads()]); setView(view);
   };
   await Promise.all([loadNames(), loadProgress()]);
   const v = p.get("view");
+  wireChatShell($("#rail"));
   loadSavedThreads();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshChats(); });  // new Claude Code sessions
   if (v === "bank" || v === "progress" || v === "chats") return setView(v);
   if (v === "notes") { notesState.path = p.get("note"); notesState.anchor = p.get("h") || ""; view = "notes"; markTab("notes"); return renderNotes(); }
+  if (p.get("review")) { if (await openReview(p.get("review"))) return; }
   if (p.get("round")) {
     try { return startRound(await api("/api/round?id=" + encodeURIComponent(p.get("round")))); }
     catch (e) { toast("Round not found: " + p.get("round")); }

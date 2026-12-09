@@ -15,21 +15,30 @@ It finds vaults at startup, so restart it after creating one. Port taken → it'
 ## Tabs
 
 - **Quiz**: the round Claude wrote (`?round=current`), practice rounds from the bank, the To do list (`tasks.json`).
+  A submitted round stays reopenable: the page saves it as shown (shuffled options, the answers typed) in
+  `StudyVault/.rounds/<round_id>.json`, lists the latest under "Recent rounds" on the start page, and keeps
+  `?review=<round_id>` in the address, so open answers can still be graded after leaving or reloading.
 - **Notes**: every note of the vault rendered from its Markdown (headings, tables, callouts with folds, code,
   `[[wiki links]]`, `![[images]]`, `$math$` and `$$math$$` via KaTeX), with a filter and an "Open in Obsidian" link. Deep link:
   `?view=notes&note=<path in the vault>&h=<heading anchor>`.
 - **Progress**: share of solved concepts per area and the open concepts with their error notes, streak of answers per day.
 - **Chats**: every chat of the vault, newest first: the Ask threads from the page (saved, can be continued) and
   the Claude Code sessions started in the vault's folder or below (read-only, with a "Copy resume command" button
-  for `claude --resume <id>`). Deep link: `?view=chats&chat=ask:<id>` or `chat=code:<uuid>`.
+  for `claude --resume <id>`). Deep link: `?view=chats&chat=ask:<id>` or `chat=code:<uuid>`. A thread asked about
+  a quiz question links back to its round ("Open the round at Q3"). Delete one with its trash button, or several
+  with "Select". Deleting a Claude Code session removes its file from `~/.claude/projects/` (one written to in
+  the last minute is refused: it may be open). From 1280 px wide the list sits in a rail on the left on every
+  tab; from 1680 px a chat opens in a panel on the right, next to the quiz or notes.
 - **Question bank**: add and edit questions per area (validated by `studyvault.py` before saving).
 
 API (all take `?vault=<id>`): `GET /api/vaults`, `GET /api/areas`, `GET /api/progress`,
 `GET|PUT /api/tasks`, `GET|PUT /api/bank/<area>`, `GET /api/round?id=current`,
-`GET /api/round?area=a,b&n=4&types=single`, `POST /api/results`, `POST /api/grade-open`, `GET /api/notes`
+`GET /api/round?area=a,b&n=4&types=single`, `POST /api/results` (with `"page": {"round", "answers"}`, kept in
+`.rounds/`), `GET /api/review?id=<round_id>` (`{"round", "answers", "results"}`), `GET /api/reviews` (the latest
+reopenable rounds), `POST /api/grade-open`, `GET /api/notes`
 (the note tree), `GET /api/note?path=`, `GET /api/asset?path=` (embedded images), `POST /api/note-ref`
 (`{"area", "question"}` → the section that covers it), `POST /api/ask`, `GET /api/chats`,
-`GET /api/chat?source=ask|code&id=`, `POST /api/chat-delete` (`{"id"}`, Ask threads only), `GET /api/widgets`,
+`GET /api/chat?source=ask|code&id=`, `POST /api/chat-delete` (`{"items": [{"source": "ask"|"code", "id"}]}` → `{"deleted", "errors"}`), `GET /api/widgets`,
 `GET /api/widget?name=` (`{"name", "source"}`). Without `?vault`: `GET|PUT /api/prefs`
 (`{"theme", "model"}`; theme is `light`, `dark` or `system`, older `tide`/`garden` read as `light`; saved in
 `~/.config/studyloop/prefs.json` or `STUDY_PREFS`, inlined into the page so the theme is right before first
@@ -181,4 +190,5 @@ Threads are saved per vault in `StudyVault/.chats/<id>.json` (a dot folder: Obsi
 the page (`n:<note path>`, `r:<round id>:<question index>`), so an Ask box reopens its latest thread after a
 reload ("New thread" starts over). `POST /api/ask` takes `thread_id` to continue one: the server reads the
 context and the turns from the file. The Chats tab lists these threads next to the Claude Code sessions of the
-vault's folder (read from `~/.claude/projects/`, or `STUDY_CLAUDE_PROJECTS`; never written).
+vault's folder (read from `~/.claude/projects/`, or `STUDY_CLAUDE_PROJECTS`; changed only when the person deletes
+a session on the page). `GET /api/chats` gives question threads `round`, `q` (1-based) and `round_saved`.

@@ -379,16 +379,53 @@ class App:
         return data
 
     def save_results(self, data):
+        """data: the results, plus "page": {"round", "answers"} (the round as shown and what the page held),
+        which is kept in .rounds/ so the round can be reopened later and its open answers graded."""
         rid = data.get("round_id") or "unknown"
         if not sv.ID_RE.match(rid):
             raise ValueError("bad round id")
+        page = data.pop("page", None)
         data["submitted_at"] = datetime.now().isoformat(timespec="seconds")
         if data.get("source") == "bank":
             self.track(data)
         res = self.v.bank_dir / "results"
         sv.write_json(res / f"{rid}.json", data)
         sv.write_json(res / "latest.json", data)
+        if isinstance(page, dict) and isinstance((page.get("round") or {}).get("questions"), list) \
+                and isinstance(page.get("answers"), list):
+            sv.write_json(self.rounds_dir / f"{rid}.json",
+                          {"round": page["round"], "answers": page["answers"], "saved": data["submitted_at"]})
         return str(res / f"{rid}.json")
+
+    # ---------- finished rounds: StudyVault/.rounds/<round id>.json (a dot folder: Obsidian and check skip it) ----------
+    @property
+    def rounds_dir(self):
+        return self.v.path / ".rounds"
+
+    def review(self, rid):
+        """A submitted round as the page showed it, with its saved results (open answers may still need a grade)."""
+        if not sv.ID_RE.match(rid or ""):
+            raise ValueError("bad round id")
+        snap = sv.load_json(self.rounds_dir / f"{rid}.json")
+        res = sv.load_json(self.v.bank_dir / "results" / f"{rid}.json")
+        if not isinstance(snap, dict) or not isinstance(res, dict):
+            return None
+        return {"round": snap.get("round"), "answers": snap.get("answers"), "results": res}
+
+    def reviews(self, limit=8):
+        """The latest submitted rounds that can be reopened, newest first."""
+        out = []
+        for p in self.rounds_dir.glob("*.json") if self.rounds_dir.is_dir() else ():
+            res = sv.load_json(self.v.bank_dir / "results" / p.name)
+            if not isinstance(res, dict):
+                continue
+            ans = res.get("answers") or []
+            graded = [a for a in ans if a.get("correct") is not None]
+            out.append({"id": p.stem, "title": res.get("title") or "", "source": res.get("source") or "",
+                        "submitted_at": res.get("submitted_at") or "", "questions": len(ans),
+                        "graded": len(graded), "right": sum(bool(a.get("correct")) for a in graded),
+                        "to_grade": sum(1 for a in ans if needs_grade(a)) if res.get("source") == "bank" else 0})
+        return sorted(out, key=lambda r: r["submitted_at"], reverse=True)[:limit]
 
     def track(self, data):
         """Bank rounds carry their answer key, so the server records the answers the page graded
@@ -526,6 +563,10 @@ class App:
     def chats(self):
         """Every chat of this vault, newest first: saved Ask threads and Claude Code sessions in its folder."""
         out = self.asks.list() + self.sessions.list()
+        for c in out:  # a question thread ("r:<round id>:<index>") links back to its round
+            m = re.match(r"^r:([A-Za-z0-9_-]+):(\d+)$", c.get("key") or "")
+            if m:
+                c.update(round=m[1], q=int(m[2]) + 1, round_saved=(self.rounds_dir / f"{m[1]}.json").exists())
         return {"folder": str(self.v.path.parent), "chats": sorted(out, key=lambda c: c["updated"], reverse=True)}
 
     def chat(self, source, cid):
@@ -534,6 +575,25 @@ class App:
         if source == "code":
             return self.sessions.get(cid)
         raise ValueError("source must be ask or code")
+
+    def delete_chats(self, items):
+        """Delete Ask threads and Claude Code sessions: items [{"source": "ask"|"code", "id"}]."""
+        if not isinstance(items, list) or not items:
+            raise ValueError("nothing to delete")
+        deleted, errors = 0, []
+        for it in items[:500]:
+            it = it if isinstance(it, dict) else {}
+            try:
+                if it.get("source") == "code":
+                    self.sessions.delete(str(it.get("id") or ""))
+                elif it.get("source", "ask") == "ask":
+                    self.asks.delete(str(it.get("id") or ""))
+                else:
+                    raise ValueError("source must be ask or code")
+                deleted += 1
+            except (ValueError, OSError) as e:
+                errors.append({"id": it.get("id"), "error": str(e)})
+        return {"deleted": deleted, "errors": errors}
 
     def progress(self):
         st = self.v.stats()
@@ -704,9 +764,15 @@ def make_handler(vaults):
                     return self.send(200, app.chats())
                 if method == "GET" and p == "/api/chat":
                     return self.send(200, app.chat(q.get("source", [""])[0], q.get("id", [""])[0]))
-                if method == "POST" and p == "/api/chat-delete":  # Ask threads only; Claude Code sessions stay
-                    app.asks.delete(str(self.body().get("id") or ""))
-                    return self.send(200, {"ok": True})
+                if method == "POST" and p == "/api/chat-delete":  # {"items": [{source, id}]} or {"id"} (an Ask thread)
+                    b = self.body()
+                    items = b.get("items") if "items" in b else [{"source": "ask", "id": b.get("id")}]
+                    return self.send(200, {"ok": True, **app.delete_chats(items)})
+                if method == "GET" and p == "/api/review":
+                    r = app.review(q.get("id", [""])[0])
+                    return self.send(200, r) if r else self.send(404, {"error": "this round wasn't saved"})
+                if method == "GET" and p == "/api/reviews":
+                    return self.send(200, {"rounds": app.reviews()})
                 if method == "GET" and p == "/api/progress":
                     return self.send(200, app.progress())
                 if p == "/api/tasks":
