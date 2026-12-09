@@ -18,14 +18,19 @@ It finds vaults at startup, so restart it after creating one. Port taken → it'
 - **Notes**: every note of the vault rendered from its Markdown (headings, tables, callouts with folds, code,
   `[[wiki links]]`, `![[images]]`, `$math$` and `$$math$$` via KaTeX), with a filter and an "Open in Obsidian" link. Deep link:
   `?view=notes&note=<path in the vault>&h=<heading anchor>`.
-- **Progress**: rate per area and the open concepts with their error notes, streak of answers per day.
+- **Progress**: share of solved concepts per area and the open concepts with their error notes, streak of answers per day.
+- **Chats**: every chat of the vault, newest first: the Ask threads from the page (saved, can be continued) and
+  the Claude Code sessions started in the vault's folder or below (read-only, with a "Copy resume command" button
+  for `claude --resume <id>`). Deep link: `?view=chats&chat=ask:<id>` or `chat=code:<uuid>`.
 - **Question bank**: add and edit questions per area (validated by `studyvault.py` before saving).
 
 API (all take `?vault=<id>`): `GET /api/vaults`, `GET /api/areas`, `GET /api/progress`,
 `GET|PUT /api/tasks`, `GET|PUT /api/bank/<area>`, `GET /api/round?id=current`,
 `GET /api/round?area=a,b&n=4&types=single`, `POST /api/results`, `POST /api/grade-open`, `GET /api/notes`
 (the note tree), `GET /api/note?path=`, `GET /api/asset?path=` (embedded images), `POST /api/note-ref`
-(`{"area", "question"}` → the section that covers it), `POST /api/ask`. Without `?vault`: `GET|PUT /api/prefs`
+(`{"area", "question"}` → the section that covers it), `POST /api/ask`, `GET /api/chats`,
+`GET /api/chat?source=ask|code&id=`, `POST /api/chat-delete` (`{"id"}`, Ask threads only), `GET /api/widgets`,
+`GET /api/widget?name=` (`{"name", "source"}`). Without `?vault`: `GET|PUT /api/prefs`
 (`{"theme", "model"}`; theme is `light`, `dark` or `system`, older `tide`/`garden` read as `light`; saved in
 `~/.config/studyloop/prefs.json` or `STUDY_PREFS`, inlined into the page so the theme is right before first
 paint), `GET /api/update` (`?check` skips the hourly cache: is GitHub
@@ -44,7 +49,7 @@ need `Content-Type: application/json` and no foreign `Origin`. Other websites in
   "id": "per-003",                 // bank only; unique in the file; letters, digits, - _
   "area": "persistence",           // manifest slug; required in rounds, implied in the bank
   "concept": "naive save aliasing",// tracker row name; hidden from the user until graded
-  "type": "single",                // single | multi | kprim | numeric | open
+  "type": "single",                // single | multi | kprim | numeric | open | custom
   "lang": "python",                // highlight language
   "difficulty": "hard",            // easy | medium | hard
   "prompt": "What does `load(save(x))` return? Supports `inline`, **bold**, ```fences```.",
@@ -63,7 +68,10 @@ need `Content-Type: application/json` and no foreign `Origin`. Other websites in
 (`[0, 2]`, at least one). `kprim`: `statements` (2–8 strings, usually 4) instead of `options`, and `answer` is one
 true/false per statement (`[true, false, false, true]`). `numeric`: a number (`1024`, `7.71`), plus optional
 `tolerance` (± absolute, default exact) and `unit` (`"CHF"`, `"%"`); the page accepts `1'024`, `1 024`, `7,7`,
-`3/4`. `open`: no `answer`; the bank gives `model_answer`.
+`3/4`. `open`: no `answer`; the bank gives `model_answer`. `custom`: an interactive exercise drawn by a widget,
+`question-bank/widgets/<widget>.html`, with `widget`, `kind` (the card's label), `data` (a JSON object for the
+widget), `answer` (any JSON in the widget's format; optional, without it give `model_answer` and it is graded
+like an open answer) and optional `answer_text` (the key in words). See `custom-widgets.md`.
 
 **Images.** `prompt`, `options`, `statements`, `explanation` and `model_answer` can embed an image from the
 vault the Obsidian way: `![[diagram.png]]`, `![[diagram.png|Alt text]]` or `![[diagram.png|300]]` (width in
@@ -102,7 +110,9 @@ is wrong; `check` warns when a `ref` names no note. The bank editor shows the au
 
 Other types: `multi` gives `choices` (sorted indexes) and `choice_letters` (`"AC"`); `kprim` gives `tf` (one
 `true`/`false`/`null` per statement, in the order shown) and `right` (how many match, bank rounds only);
-`numeric` gives `text` (as typed) and `value` (parsed number or `null`). Every type but `open` has
+`numeric` gives `text` (as typed) and `value` (parsed number or `null`); `custom` gives `widget`, `value` (what
+the widget reported), `text` and `choice_text` (its readable summary: grade from this) and, when the widget
+grades, `right`/`of`. Every type but `open` has
 `choice_text`, a readable summary. Options and statements are shuffled only in bank rounds, so in your rounds
 indexes match your key.
 In a bank question's `explanation`, write one line per item starting with `(1)`, `(2)`… (Kprim) or `A)`,
@@ -118,7 +128,7 @@ items, the question is not shuffled.
   `"tracked": true` means nothing is left. Otherwise grade only the answered open questions without
   `"recorded"` and record those with the `round_id`.
 - Fallback paste string: `STUDY round=<id> | 1=B | 2="free text" | 3=AC | 4=TFFT | 5="7,7"` (`-` = no answer;
-  multi lists the letters, Kprim gives T/F per statement, numbers come quoted as typed).
+  multi lists the letters, Kprim gives T/F per statement, numbers come quoted as typed, custom gives its summary quoted).
 
 ## Bank practice rounds
 
@@ -130,22 +140,45 @@ bank questions a useful `explanation` and a `concept`.
 ## Open answers on the page
 
 After a practice round is saved, each answered open question shows its model answer and three buttons:
-**I had it** / **I missed it** (self-grading) and **Check with Claude**. All three call
-`POST /api/grade-open {"round_id", "n", "mode": "self"|"claude", "correct"}`, which records the concept
-(right or wrong, with an error note) and updates the results file. "Check with Claude" runs one headless
-`claude -p` call (no tools, empty working folder, no saved session, model `sonnet`, override with
-`STUDY_CLAUDE_MODEL`), which takes a few seconds; nothing runs in the background. The button only shows
-when the server finds the `claude` command (or `STUDY_CLAUDE`). Rounds Claude wrote are still graded in the
+**I had it** / **I missed it** (self-grading) and **Check with <model>** (Claude, GPT, Gemini or an Ollama
+model, whichever is picked). All three call `POST /api/grade-open {"round_id", "n", "mode": "self"|"claude",
+"correct", "model"}`, which records the concept (right or wrong, with an error note) and updates the results
+file; `mode: "claude"` means "by a model" and the answer gets `graded_model`. The check is one headless call
+through `llm.py` (no tools, empty working folder, no saved session), which takes a few seconds; nothing runs
+in the background. The button only shows when the server finds at least one provider (see below). Rounds Claude wrote are still graded in the
 chat: the page has no model answers for them.
 
-## Asking Claude on the page
+## Asking a model on the page
 
-After grading, every question has **Ask Claude**, and every note in the Notes tab and the side panel has
-an **Ask Claude** button above it that opens an Ask box docked to the bottom of the reader while you scroll. Each message is one headless `claude -p` call like the check above (no tools, no files),
-with the question, the user's answer, the answer key when the page has it, the note section and the thread
-so far in the prompt. The **Claude** picker in the header sets the model for checks and questions:
-the aliases (`sonnet`, `opus`, `haiku`, `fable`: newest of each), pinned versions (`claude-opus-4-8`, ...;
-`STUDY_CLAUDE_MODELS=a,b,c` replaces the list), or any other `claude-...` ID typed in. The server passes only
-those to `--model`; anything else falls back to `STUDY_CLAUDE_MODEL` (default `sonnet`). The choice is saved
-with the theme (`/api/prefs`). Threads live in the page
-only and are gone after a reload.
+After grading, every question has **Ask <model>**, and every note in the Notes tab and the side panel has
+an **Ask <model>** button above it that opens an Ask box docked to the bottom of the reader while you scroll.
+Each message is one headless call like the check above (no tools, no files), with the question, the user's
+answer, the answer key when the page has it, the note section and the thread so far in the prompt.
+
+Two pickers in the header set the model for checks and questions: the **provider** (only the ones the server
+finds; hidden when there is just one) and that provider's **model**. Each provider remembers its own model, so
+someone with several subscriptions can switch back and forth. Each provider is reached through its own tool,
+which keeps the login (subscription or API key); the page stores no keys:
+
+| Provider | Needs | Model ids |
+|---|---|---|
+| Claude | Claude Code, `claude` (or `STUDY_CLAUDE`) | `sonnet`, `opus`, `haiku`, `fable` (newest of each), `claude-opus-4-8`, ... (`STUDY_CLAUDE_MODELS=a,b,c` replaces the list) |
+| GPT | OpenAI's Codex CLI, `codex` (or `STUDY_CODEX`), signed in | `openai` (Codex's default model), `openai:<id>` (`STUDY_OPENAI_MODELS=a,b` adds some to the list) |
+| Gemini | Google's Gemini CLI, `gemini` (or `STUDY_GEMINI`), signed in | `gemini` (its default model), `gemini:<id>` (`STUDY_GEMINI_MODELS`) |
+| Ollama | Ollama running (`STUDY_OLLAMA_URL`, default `http://127.0.0.1:11434`) | `ollama:<name>`, the installed models are listed |
+
+Codex runs as `codex exec --sandbox read-only`, Gemini as `gemini -p ... --output-format json`, both in an empty
+folder; a grading call asks for a JSON object and the server reads it out of the reply. "Other model ID…"
+takes any id of that form. An unknown id falls back to the default: `STUDY_MODEL` (or `STUDY_CLAUDE_MODEL`,
+default `sonnet`) when its provider is there, else the first model of the first provider found. The choice is
+saved with the theme (`/api/prefs`: `model` is the current one, `models` the last one per provider,
+`{"claude": "opus", "openai": "openai:gpt-5"}`); the server sends `providers` and `default_model` in
+`/api/vaults`.
+
+Threads are saved per vault in `StudyVault/.chats/<id>.json` (a dot folder: Obsidian and `check` skip it):
+`{"id": "ask-YYYYMMDD-xxxxxxxx", "key", "created", "updated", "title", "model", "context": {"question", "student",
+"note"}, "turns": [{"role": "user"|"claude", "text", "at", "model"}]}`. `key` names what the thread is about on
+the page (`n:<note path>`, `r:<round id>:<question index>`), so an Ask box reopens its latest thread after a
+reload ("New thread" starts over). `POST /api/ask` takes `thread_id` to continue one: the server reads the
+context and the turns from the file. The Chats tab lists these threads next to the Claude Code sessions of the
+vault's folder (read from `~/.claude/projects/`, or `STUDY_CLAUDE_PROJECTS`; never written).

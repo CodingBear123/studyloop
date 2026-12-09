@@ -67,7 +67,9 @@ tick them off. Stop when the user says pause; the tasks stay for next time.
    ones on open concepts.
 3. Write the rest yourself: 4 questions per round by default, mixing the types in `references/quiz-rules.md`
    (`single`, `multi`, `kprim`, `numeric`, `open`) in the proportions the old exams use. For code subjects prefer
-   output prediction and debugging with real, indented code in the `code` field.
+   output prediction and debugging with real, indented code in the `code` field. When the exam asks for
+   something none of them can test (ordering code, trace tables, arranging a diagram), use `custom` with a
+   widget: reuse one from `question-bank/widgets/` or follow `references/custom-widgets.md`.
 4. Every question gets `area` (a manifest slug) and `concept`. Reuse the exact concept name from the tracker
    when testing an existing concept, so its row updates instead of a duplicate appearing. Add
    `"ref": "Note title#Heading"` for the section you wrote the question from; after grading the page links
@@ -91,7 +93,7 @@ Format: `references/app.md`.
 
 1. Read `question-bank/results/latest.json` and check `round_id` matches your round. A pasted
    `STUDY round=<id> | 1=B | 2="text" | …` string works too.
-2. Grade `single`, `multi`, `kprim` and `numeric` against your key (a multi or Kprim answer is right only if
+2. Grade `single`, `multi`, `kprim`, `numeric` and `custom` (from its `choice_text` and `value`) against your key (a multi or Kprim answer is right only if
    every box is right; for Kprim also say how many of the 4 were right, since exams give half points for 3)
    and open answers against the notes. Partly right counts as wrong for tracking, but say what was right.
 3. Show a table (question, correct answer, their answer, right/wrong), then a short explanation for each miss, with
@@ -128,4 +130,6 @@ Then offer to save the good questions from this round to the bank (`question-ban
 
 - `references/quiz-rules.md`: question rules (zero hints, distractors, difficulty mix)
 - `references/app.md`: round, bank and results JSON; the page; the server API
+- `references/custom-widgets.md`: custom exercises (widgets): when, the contract, design rules; examples in
+  `references/widgets/`
 - `references/studyvault-spec.md`: the vault format and what `check` enforces

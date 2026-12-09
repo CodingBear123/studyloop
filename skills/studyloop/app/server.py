@@ -16,9 +16,8 @@ import os
 import random
 import re
 import shutil
-import subprocess
 import sys
-import tempfile
+import threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,6 +25,8 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import chats as ch  # noqa: E402
+import llm  # noqa: E402
 import notes as nt  # noqa: E402
 import studyvault as sv  # noqa: E402
 import updater as up  # noqa: E402
@@ -36,22 +37,10 @@ ICON_NAMES = {p.name for p in (HERE / "icons").glob("*.png")}
 APP_FILES = {"/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
              "/sw.js": ("sw.js", "text/javascript")}
 
-# Open answers on the page: graded by the user (self-check against the model answer) or by a
-# one-off headless Claude Code call (`claude -p`, no tools, no session saved). Nothing runs in
-# the background: each check is one short process.
-CLAUDE = os.environ.get("STUDY_CLAUDE") or shutil.which("claude")
-# Aliases follow the newest model of a family; the full IDs pin one version. STUDY_CLAUDE_MODELS
-# (comma-separated) replaces the list, and the page also takes any other "claude-..." ID.
-ALIASES = ("sonnet", "opus", "haiku", "fable")
-DEFAULT_MODELS = ALIASES + (
-    "claude-fable-5-2", "claude-fable-5-1",
-    "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6",
-    "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6",
-    "claude-haiku-5-5", "claude-haiku-4-5",
-)
-MODELS = tuple(m.strip() for m in os.environ.get("STUDY_CLAUDE_MODELS", "").split(",") if m.strip()) or DEFAULT_MODELS
-MODEL_ID_RE = re.compile(r"^claude-[a-z0-9][a-z0-9.\-]{0,60}(\[1m\])?$")
-CLAUDE_MODEL = os.environ.get("STUDY_CLAUDE_MODEL", "sonnet")
+# Open answers on the page: graded by the user (self-check against the model answer) or by one
+# short headless call to the model picked on the page (llm.py: Claude, GPT, Gemini or Ollama).
+# Nothing runs in the background: each check is one short process.
+valid_model, pick_model, run_llm = llm.valid_model, llm.pick_model, llm.run
 THEMES = ("light", "dark", "system")
 OLD_THEMES = {"tide": "light", "garden": "light"}  # the three themes before light/dark
 MAX_BODY = 5_000_000  # bytes; the largest legitimate body is a question bank
@@ -77,14 +66,6 @@ GRADE_SCHEMA = {
 }
 
 
-def valid_model(model):
-    return isinstance(model, str) and (model in MODELS or model in ALIASES or bool(MODEL_ID_RE.match(model)))
-
-
-def pick_model(model):
-    return model if valid_model(model) else CLAUDE_MODEL
-
-
 def raw_prefs():
     """The whole prefs file (launch.py keeps the notes folder there too)."""
     try:
@@ -106,17 +87,27 @@ def clean_prefs(d):
         out["theme"] = theme
     if valid_model(d.get("model")):
         out["model"] = d["model"]
+    if isinstance(d.get("models"), dict):  # the last model picked for each provider
+        per = {k: v for k, v in d["models"].items() if llm.provider(v) == k}
+        if per:
+            out["models"] = per
     return out
 
 
+PREFS_LOCK = threading.Lock()  # the page can save twice in a row; the server answers on several threads
+
+
 def write_prefs(d):
-    prefs = {**raw_prefs(), **clean_prefs(d if isinstance(d, dict) else {})}
-    try:
-        PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        PREFS_FILE.write_text(json.dumps(prefs, indent=2) + "\n", encoding="utf-8")
-    except OSError as e:
-        raise ValueError(f"couldn't save preferences: {e}")
-    return clean_prefs(prefs)
+    with PREFS_LOCK:
+        prefs = {**raw_prefs(), **clean_prefs(d if isinstance(d, dict) else {})}
+        try:
+            PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = PREFS_FILE.with_name(PREFS_FILE.name + ".tmp")
+            tmp.write_text(json.dumps(prefs, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp, PREFS_FILE)  # a reader never sees half a file
+        except OSError as e:
+            raise ValueError(f"couldn't save preferences: {e}")
+        return clean_prefs(prefs)
 
 
 def index_html():
@@ -126,31 +117,10 @@ def index_html():
     return html.replace("<!--STUDY_PREFS-->", f"<script>window.STUDY_PREFS = {prefs};</script>", 1)
 
 
-def run_claude(prompt, model=None, schema=None, timeout=120):
-    """One headless Claude Code call: no tools, no MCP servers, no saved session, empty working folder.
-
-    Returns structured_output (with a schema) or the answer text."""
-    if not CLAUDE:
-        raise ValueError("the claude command isn't on this server's PATH")
-    cmd = [CLAUDE, "-p", prompt, "--output-format", "json", "--model", pick_model(model), "--tools", "",
-           "--strict-mcp-config", "--no-session-persistence"]
-    if schema:
-        cmd += ["--json-schema", json.dumps(schema)]
-    with tempfile.TemporaryDirectory() as tmp:  # empty cwd: no project files or CLAUDE.md
-        try:
-            out = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            raise ValueError(f"Claude took longer than {timeout // 60} minutes; try again")
-    try:
-        res = json.loads(out.stdout)
-        if res.get("is_error"):
-            raise ValueError(res.get("result") or "error")
-        if schema:
-            return res.get("structured_output") or json.loads(res.get("result") or "{}")
-        return str(res["result"])
-    except (ValueError, KeyError, TypeError) as e:
-        msg = (out.stderr or "").strip().splitlines() or [str(e)]
-        raise ValueError("Claude call failed: " + msg[-1][:200])
+def needs_grade(a):
+    """An answered question the page couldn't grade and nobody has graded yet: open, or custom without a key."""
+    ungraded = a.get("type") == "open" or (a.get("type") == "custom" and a.get("correct") is None)
+    return ungraded and bool((a.get("text") or "").strip()) and not a.get("recorded")
 
 
 def answered(a):
@@ -212,6 +182,13 @@ def question_text(q):
         parts += ["", "STATEMENTS (Kprim: judge each one true or false):"] + [f"{i + 1}. {x}" for i, x in enumerate(sts[:8])]
         if isinstance(ans, list) and len(ans) == len(sts):
             parts += ["CORRECT: " + ", ".join(f"{i + 1} {'true' if a else 'false'}" for i, a in enumerate(ans))]
+    if q.get("type") == "custom":
+        parts += ["", f"CUSTOM EXERCISE ({q.get('kind') or q.get('widget') or 'interactive'}): the student answers in an "
+                      "interactive widget. Its data:", json.dumps(q.get("data") or {}, ensure_ascii=False)[:3000]]
+        if q.get("answer") is not None:
+            parts += ["CORRECT ANSWER (in the widget's format): " + json.dumps(ans, ensure_ascii=False)[:2000]]
+        if q.get("answer_text"):
+            parts += ["CORRECT ANSWER, READABLE: " + str(q["answer_text"])]
     if q.get("type") == "numeric":
         unit = f" {q['unit']}" if q.get("unit") else ""
         parts += ["", f"ANSWER IS A NUMBER{(' in' + unit) if unit else ''}."]
@@ -222,7 +199,7 @@ def question_text(q):
 
 
 def ask_claude(q, text, subject, lang, model=None, note=None, code=None):
-    """Grade one open answer with headless Claude Code. Returns the GRADE_SCHEMA dict."""
+    """Grade one open answer with the picked model. Returns the GRADE_SCHEMA dict."""
     parts = [
         f"You grade one open exam answer for the course \"{subject}\", like a fair human corrector.",
         "correct is true when the student has the core idea of the model answer, in their own words: a short",
@@ -241,11 +218,11 @@ def ask_claude(q, text, subject, lang, model=None, note=None, code=None):
         parts += ["", "COURSE NOTES (the section that covers this question):", note]
     parts += code_context(code)
     parts += ["", "STUDENT ANSWER:", text.strip() or "(empty)"]
-    verdict = run_claude("\n".join(parts), model, GRADE_SCHEMA)
+    verdict = run_llm("\n".join(parts), model, GRADE_SCHEMA)
     try:
         verdict["correct"] = bool(verdict["correct"])
     except (KeyError, TypeError):
-        raise ValueError("Claude check failed: no verdict in the answer")
+        raise ValueError(f"{llm.label(model)} check failed: no verdict in the answer")
     return verdict
 
 
@@ -283,7 +260,7 @@ def ask_tutor(subject, lang, message, history=(), question=None, student=None, n
             who = "Student" if h.get("role") == "user" else "Tutor"
             parts += [f"{who}: {str(h.get('text') or '')[:3000]}"]
     parts += ["", "STUDENT'S QUESTION:", message.strip()]
-    return run_claude("\n".join(parts), model, timeout=240)
+    return run_llm("\n".join(parts), model, timeout=240)
 
 
 class App:
@@ -292,6 +269,8 @@ class App:
     def __init__(self, path):
         self.v = sv.Vault(path)
         self.notes = nt.Notes(self.v)
+        self.asks = ch.AskStore(self.v.path)
+        self.sessions = ch.Sessions(self.v.path.parent)
 
     def folder(self, slug):
         a = self.v.area(slug or "")
@@ -421,7 +400,7 @@ class App:
         for a in data.get("answers", []):
             area, concept = a.get("area") or "", (a.get("concept") or "").strip()
             if a.get("type") == "open" or a.get("correct") is None or not concept or not self.v.area(area):
-                continue
+                continue  # open answers and custom ones without a key wait for a grade
             q = self.v.bank_question(area, a.get("id")) or {}
             picked = (a.get("choice_text") or "").strip().replace("\n", " ⏎ ")
             graded.append({"area": area, "concept": concept, "correct": bool(a["correct"]),
@@ -434,8 +413,7 @@ class App:
             self.v.record(graded)
             for a in hits:
                 a["recorded"] = True
-        open_left = sum(1 for a in data.get("answers", [])
-                        if a.get("type") == "open" and (a.get("text") or "").strip())
+        open_left = sum(1 for a in data.get("answers", []) if needs_grade(a))
         data["tracked"] = open_left == 0
         data["tracked_count"] = len(graded)
 
@@ -450,10 +428,11 @@ class App:
         res = sv.load_json(res_dir / f"{rid}.json")
         if not isinstance(res, dict):
             raise ValueError("this round wasn't saved; submit it first")
-        a = next((x for x in res.get("answers", []) if x.get("n") == data.get("n") and x.get("type") == "open"), None)
+        a = next((x for x in res.get("answers", []) if x.get("n") == data.get("n")
+                  and x.get("type") in ("open", "custom")), None)
         if a is None:
-            raise ValueError("no open answer with that number")
-        if a.get("recorded"):
+            raise ValueError("no open or custom answer with that number")
+        if a.get("recorded") or (a["type"] == "custom" and a.get("correct") is not None):
             raise ValueError("already graded")
         area = a.get("area") or ""
         q = self.v.bank_question(area, a.get("id")) or {}
@@ -486,10 +465,11 @@ class App:
                 or sv.plain(q.get("model_answer")),
             }])
         a.update(correct=verdict["correct"], recorded=True, graded_by=mode)
+        if mode == "claude":  # "claude" means "by a model", whichever one was picked
+            a["graded_model"] = pick_model(data.get("model"))
         if verdict.get("feedback"):
             a["feedback"] = verdict["feedback"]
-        res["tracked"] = not any(x.get("type") == "open" and (x.get("text") or "").strip() and not x.get("recorded")
-                                 for x in res.get("answers", []))
+        res["tracked"] = not any(needs_grade(x) for x in res.get("answers", []))
         sv.write_json(res_dir / f"{rid}.json", res)
         latest = sv.load_json(res_dir / "latest.json")
         if isinstance(latest, dict) and latest.get("round_id") == rid:
@@ -498,19 +478,27 @@ class App:
                 "recorded": bool(concept)}
 
     def ask(self, data):
-        """Free question to Claude about a question of a round, or about a note.
+        """Free question to Claude about a question of a round, or about a note. Saved as a thread in .chats/.
 
-        data: {"message", "history": [{"role": "user"|"claude", "text"}], "model",
+        data: {"message", "model", "thread_id" (continue a saved thread; its context and turns are used),
+               "key": what the page asks about ("n:<note>", "r:<round>:<n>"),
                "question": {area, id, prompt, code, options, model_answer, explanation} (optional),
                "student": what they answered (optional), "note": {"path", "anchor"} (optional)}"""
         message = str(data.get("message") or "").strip()
         if not message:
             raise ValueError("write a question first")
+        tid = str(data.get("thread_id") or "")
+        if tid:
+            thread = self.asks.get(tid)
+            data = {**data, **thread.get("context", {})}
+        else:
+            ctx = {k: data[k] for k in ("question", "student", "note") if data.get(k)}
+            thread = self.asks.new(data.get("key"), ctx, message)
         q = data.get("question") if isinstance(data.get("question"), dict) else None
         if q:  # the page's copy wins (its options may be shuffled); the bank fills in what is missing
             bq = self.v.bank_question(q.get("area") or "", q.get("id") or "") if q.get("id") else None
             keep = ("type", "prompt", "code", "options", "statements", "unit", "tolerance", "answer", "model_answer",
-                    "explanation")
+                    "explanation", "kind", "widget", "data", "answer_text")
             given = {k: q[k] for k in keep if q.get(k) not in (None, "", [])}
             if bq and "options" not in given and "prompt" not in given:
                 given = dict(bq)
@@ -523,18 +511,35 @@ class App:
         ref = data.get("note") if isinstance(data.get("note"), dict) else None
         if ref and ref.get("path"):
             note = self.notes.section_text(ref["path"], ref.get("anchor") or "")
-        history = [h for h in (data.get("history") or []) if isinstance(h, dict)]
+        history = [{"role": t["role"], "text": t["text"]} for t in thread["turns"]]
         student = str(data.get("student") or "")[:4000] or None
         code = self.notes.definitions("\n".join(question_text(q)) if q else message)
         answer = ask_tutor(self.v.manifest.get("subject", ""), self.v.lang, message[:4000], history, q, student,
                            note, data.get("model"), code)
-        return {"answer": answer, "model": pick_model(data.get("model"))}
+        model = pick_model(data.get("model"))
+        thread["turns"] += [{"role": "user", "text": message[:4000], "at": ch.now()},
+                            {"role": "claude", "text": answer, "at": ch.now(), "model": model}]
+        thread["updated"], thread["model"] = ch.now(), model
+        self.asks.save(thread)
+        return {"answer": answer, "model": model, "thread_id": thread["id"]}
+
+    def chats(self):
+        """Every chat of this vault, newest first: saved Ask threads and Claude Code sessions in its folder."""
+        out = self.asks.list() + self.sessions.list()
+        return {"folder": str(self.v.path.parent), "chats": sorted(out, key=lambda c: c["updated"], reverse=True)}
+
+    def chat(self, source, cid):
+        if source == "ask":
+            return {"source": "ask", **self.asks.get(cid)}
+        if source == "code":
+            return self.sessions.get(cid)
+        raise ValueError("source must be ask or code")
 
     def progress(self):
         st = self.v.stats()
         areas, open_concepts = [], []
         for a in st["areas"]:
-            row = {k: a[k] for k in ("slug", "title", "excluded", "attempts", "correct", "rate", "level", "concepts")}
+            row = {k: a[k] for k in ("slug", "title", "excluded", "attempts", "solved", "tested", "rate", "level", "concepts")}
             row["open"] = len(a["open"])
             row["bank"] = len(self.v.bank(a["slug"]).get("questions", []))
             areas.append(row)
@@ -587,6 +592,8 @@ def make_handler(vaults):
             self.send_header("Content-Type", ctype + ("" if binary else "; charset=utf-8"))
             self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
             self.send_header("Content-Length", str(len(body)))
+            if ctype == "font/woff2":  # public files; lets the sandboxed widget frames (origin "null") use them
+                self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(body)
 
@@ -649,9 +656,10 @@ def make_handler(vaults):
                     name, ctype = APP_FILES[p]
                     return self.send(200, (HERE / name).read_bytes(), ctype)
                 if method == "GET" and p == "/api/vaults":
+                    ps = llm.providers()
                     return self.send(200, [{"id": k, "path": str(a.vault), "subject": a.v.manifest.get("subject"), "language": a.v.lang,
-                                            "claude_check": bool(CLAUDE), "models": list(MODELS),
-                                            "default_model": pick_model(CLAUDE_MODEL)} for k, a in vaults.items()])
+                                            "claude_check": bool(ps), "providers": ps,
+                                            "default_model": llm.default_model()} for k, a in vaults.items()])
                 if p == "/api/update":
                     if method == "GET":
                         return self.send(200, up.status(force="check" in q))
@@ -683,6 +691,22 @@ def make_handler(vaults):
                     return self.send(200, {"note": app.notes.note_for(qd, app.folder(d.get("area")))})
                 if method == "POST" and p == "/api/ask":
                     return self.send(200, app.ask(self.body()))
+                if method == "GET" and p == "/api/widgets":
+                    d = app.v.widget_dir
+                    return self.send(200, sorted(f.stem for f in d.glob("*.html") if sv.SLUG_RE.match(f.stem))
+                                     if d.is_dir() else [])
+                if method == "GET" and p == "/api/widget":
+                    f = app.v.widget_path(q.get("name", [""])[0])
+                    if not f.exists():
+                        return self.send(404, {"error": f"no widget {f.stem!r} in question-bank/widgets/"})
+                    return self.send(200, {"name": f.stem, "source": f.read_text(encoding="utf-8")})
+                if method == "GET" and p == "/api/chats":
+                    return self.send(200, app.chats())
+                if method == "GET" and p == "/api/chat":
+                    return self.send(200, app.chat(q.get("source", [""])[0], q.get("id", [""])[0]))
+                if method == "POST" and p == "/api/chat-delete":  # Ask threads only; Claude Code sessions stay
+                    app.asks.delete(str(self.body().get("id") or ""))
+                    return self.send(200, {"ok": True})
                 if method == "GET" and p == "/api/progress":
                     return self.send(200, app.progress())
                 if p == "/api/tasks":

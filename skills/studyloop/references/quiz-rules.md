@@ -57,6 +57,7 @@ Pick the type that tests the concept best, and mirror the old exams: if they use
 | `kprim` | four related claims about one object (Swiss Kprim) | 4 statements, each true or false; mix them (never all true or all false in a row of rounds); each statement must be clearly true or false on its own |
 | `numeric` | calculations with one result | the number only; set `unit` and a `tolerance` for rounding (e.g. 0.01 for 2 decimals); say in the prompt how to round |
 | `open` | explain, compare, write code, proofs | free text, graded by you against the notes and the bank's `model_answer` |
+| `custom` | what needs its own UI: order code lines, fill a trace table, arrange parts of a diagram | only when none of the above tests it the way the exam does; reuse a widget from `question-bank/widgets/` or copy one from `references/widgets/`; read `custom-widgets.md` before writing one |
 
 In a round of 4, use at least two types when the area allows it.
 - Code goes in `code` or in fenced blocks, never squashed onto one line. Set `lang`.

@@ -1,0 +1,143 @@
+<!-- Parsons problem: put code snippets in the right order.
+     data:   {"items": ["line or block", ...]}   (in the CORRECT order is fine: the widget shuffles them)
+     answer: [indexes of items in the correct order], e.g. [2, 0, 1]
+     value:  the student's order, as indexes into data.items -->
+<style>
+  .hint { margin: 0 0 8px; font-size: .8125rem; color: var(--ink-3); }
+  ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  li { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; gap: 8px; align-items: center;
+       padding: 6px 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--field);
+       cursor: grab; user-select: none; touch-action: none; }
+  li:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  li.held { border-color: var(--accent); background: var(--accent-soft); cursor: grabbing; }
+  li.drag { opacity: .55; }
+  li.ok { border-color: var(--ok); background: var(--ok-soft); }
+  li.bad { border-color: var(--bad); background: var(--bad-soft); }
+  .n { font-family: var(--mono); font-size: .75rem; color: var(--ink-3); text-align: right; }
+  pre { margin: 0; white-space: pre; overflow-x: auto; }
+  .moves { display: flex; gap: 2px; }
+  button { font: inherit; font-size: .75rem; width: 1.75rem; height: 1.75rem; border: 1px solid var(--line-2);
+           border-radius: var(--r-sm); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+  button:disabled { opacity: .35; cursor: default; }
+  .flag { font-size: .75rem; color: var(--bad); }
+  .key { margin-top: 12px; font-size: .8125rem; color: var(--ink-2); }
+  .key pre { padding: 6px 8px; border-radius: var(--r-sm); background: var(--raised); }
+  .sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+<p class="hint" id="hint">Drag the lines into order, or focus one and press Space, then ↑ ↓, then Space again.</p>
+<ol id="list" aria-describedby="hint"></ol>
+<div id="key"></div>
+<p class="sr" id="live" aria-live="assertive"></p>
+<script>
+  let items = [], order = [], held = -1, review = false, touched = false;
+
+  // Seeded shuffle, so a reload shows the same order for the same round.
+  function shuffle(n, seed) {
+    const a = [...Array(n).keys()];
+    let s = seed || 1;
+    for (let i = n - 1; i > 0; i--) {
+      s = (s * 1103515245 + 12345) >>> 0;
+      const j = s % (i + 1);
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+  const esc = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const first = t => String(t).split("\n")[0].trim();
+
+  // complete stays false until they move something, so the page warns about an untouched exercise
+  function send() {
+    studyloop.answer(order.slice(), order.map((k, i) => `${i + 1}) ${first(items[k])}`).join("  "), touched);
+  }
+  function say(t) { document.getElementById("live").textContent = t; }
+
+  function draw(focusAt) {
+    const list = document.getElementById("list");
+    list.innerHTML = order.map((k, i) => `<li data-i="${i}" tabindex="${review ? -1 : 0}" class="${i === held ? "held" : ""}"
+        aria-label="Line ${i + 1} of ${order.length}${i === held ? ", picked up" : ""}">
+      <span class="n">${i + 1}</span><pre><code>${esc(items[k])}</code></pre>
+      ${review ? `<span class="flag" data-flag="${i}"></span>` : `<span class="moves">
+        <button type="button" data-up="${i}" tabindex="-1" aria-hidden="true" ${i === 0 ? "disabled" : ""}>↑</button>
+        <button type="button" data-down="${i}" tabindex="-1" aria-hidden="true" ${i === order.length - 1 ? "disabled" : ""}>↓</button></span>`}</li>`).join("");
+    if (focusAt != null) list.children[focusAt]?.focus();
+  }
+  function move(from, to) {
+    if (to < 0 || to >= order.length || from === to) return from;
+    const [k] = order.splice(from, 1);
+    order.splice(to, 0, k);
+    touched = true;
+    send();
+    return to;
+  }
+
+  document.getElementById("list").addEventListener("keydown", e => {
+    const li = e.target.closest("li");
+    if (!li || review) return;
+    let i = +li.dataset.i;
+    if (e.key === " " || e.key === "Enter") {
+      e.preventDefault();
+      held = held === i ? -1 : i;
+      say(held < 0 ? `Dropped at position ${i + 1}.` : `Picked up line ${i + 1}. Use the arrow keys, then Space.`);
+      draw(i);
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const to = i + (e.key === "ArrowUp" ? -1 : 1);
+      if (held === i || e.altKey) { i = move(i, to); if (held >= 0) held = i; say(`Position ${i + 1}.`); draw(i); }
+      else draw(Math.max(0, Math.min(order.length - 1, to)));
+    } else if (e.key === "Escape" && held >= 0) {
+      held = -1; draw(i);
+    }
+  });
+  document.getElementById("list").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b || review) return;
+    const i = +(b.dataset.up ?? b.dataset.down);
+    draw(move(i, i + (b.dataset.up !== undefined ? -1 : 1)));
+  });
+
+  // Pointer drag: the item follows the pointer's row.
+  let dragFrom = -1;
+  document.getElementById("list").addEventListener("pointerdown", e => {
+    const li = e.target.closest("li");
+    if (!li || review || e.target.closest("button")) return;
+    dragFrom = +li.dataset.i;
+    li.classList.add("drag");
+    li.setPointerCapture(e.pointerId);
+  });
+  document.getElementById("list").addEventListener("pointermove", e => {
+    if (dragFrom < 0) return;
+    const rows = [...document.querySelectorAll("#list li")];
+    const to = rows.findIndex(r => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+    const target = to < 0 ? rows.length - 1 : to > dragFrom ? to - 1 : to;
+    if (target !== dragFrom) { dragFrom = move(dragFrom, target); draw(); document.querySelectorAll("#list li")[dragFrom].classList.add("drag"); }
+  });
+  // dropping keeps the focus on the item, so a click followed by the arrow keys works too
+  const endDrag = () => { if (dragFrom >= 0) { const at = dragFrom; dragFrom = -1; draw(at); } };
+  document.getElementById("list").addEventListener("pointerup", endDrag);
+  document.getElementById("list").addEventListener("pointercancel", endDrag);
+
+  // Right when every item is in its place; right/of counts the places.
+  studyloop.grade = (value, key) => {
+    const right = key.filter((k, i) => value[i] === k).length;
+    return { correct: right === key.length, right, of: key.length };
+  };
+
+  studyloop.onInit(({ data, state, saved, key, seed }) => {
+    items = data.items || [];
+    review = state === "review";
+    const ok = Array.isArray(saved) && saved.length === items.length;
+    order = ok ? saved.slice() : shuffle(items.length, seed);
+    touched = ok;
+    document.getElementById("hint").hidden = review;
+    draw();
+    if (!review) send();
+    if (review && Array.isArray(key)) {
+      document.querySelectorAll("#list li").forEach((li, i) => {
+        const right = order[i] === key[i];
+        li.classList.add(right ? "ok" : "bad");
+        if (!right) li.querySelector("[data-flag]").textContent = "✗";
+      });
+      document.getElementById("key").innerHTML = `<div class="key">Correct order:<pre>${key.map(k => esc(items[k])).join("\n")}</pre></div>`;
+    }
+  });
+</script>

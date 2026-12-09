@@ -218,7 +218,7 @@ ask Claude.
 |---|---|
 | **Quiz** | the round Claude wrote, practice rounds from the question bank (pick areas and question types), your to-do list |
 | **Notes** | every note in the vault, readable and searchable, with an **Ask Claude** button above each note that opens a box docked at the bottom while you read |
-| **Progress** | overall rate, rate per area, open concepts with what you mixed up, a daily streak |
+| **Progress** | share of tested concepts you got right last time (overall and per area), open concepts with what you mixed up, a daily streak |
 | **Question bank** | add, edit and delete bank questions per area |
 
 The page speaks the language of the subject you have open: a vault whose notes are in German gets German
@@ -233,9 +233,17 @@ nothing to set.
 | Practice round from the bank | the page; open answers by you against the model answer, or by **Check with Claude** | the page |
 
 After grading, every question links to the note section that covers it, and **Ask Claude** answers follow-up
-questions about it. These buttons run a one-off Claude Code call in the background, so they need Claude Code
-installed and signed in. The **Claude** picker in the header chooses the model (newest Sonnet, Opus, Haiku or
-Fable, a specific version, or any `claude-...` model ID).
+questions about it. These buttons make one short call to the provider and model picked in the header:
+
+- **Claude** through Claude Code (newest Sonnet, Opus, Haiku or Fable, a specific version, or any `claude-...` ID)
+- **GPT** through OpenAI's [Codex CLI](https://github.com/openai/codex) (`codex`, signed in)
+- **Gemini** through Google's [Gemini CLI](https://github.com/google-gemini/gemini-cli) (`gemini`, signed in)
+- **local models** through [Ollama](https://ollama.com) (every installed model is listed)
+
+The provider picker shows only the ones it finds on your computer and remembers a model for each, so with
+several subscriptions you can switch between them; with nothing chosen it starts with Claude Sonnet (or the
+first provider it finds). Each keeps its own login, so Studyloop never sees an API key. The buttons are named after the model you picked ("Ask GPT", "Check with Gemini"). Details:
+[app.md](skills/studyloop/references/app.md#asking-a-model-on-the-page).
 
 **Look.** One light mode and one dark mode, switched with the sun/moon button; until you pick one the page
 follows your system. Both are warm paper and brown ink: cream sheets by day, charcoal at night. Your choice
@@ -312,7 +320,7 @@ the references and `studyvault.py` count from the next `/studyloop`. On Windows 
 | You changed | Then |
 |---|---|
 | `index.html` | reload the page |
-| `server.py`, `notes.py`, `studyvault.py`, `updater.py` | `studyloop --restart` |
+| `server.py`, `notes.py`, `chats.py`, `llm.py`, `studyvault.py`, `updater.py` | `studyloop --restart` |
 
 ```bash
 python3 -m unittest discover -s tests      # tests
@@ -320,9 +328,15 @@ python3 -m unittest discover -s tests      # tests
 
 Reference docs: [app.md](skills/studyloop/references/app.md) (page, round and bank formats, server API),
 [quiz-rules.md](skills/studyloop/references/quiz-rules.md) (how questions are written),
+[custom-widgets.md](skills/studyloop/references/custom-widgets.md) (custom exercises),
 [DESIGN.md](DESIGN.md), [PRODUCT.md](PRODUCT.md).
 
 ## Credits
 
 The study workflow started from the `tutor` and `tutor-setup` skills in
 [RoundTable02/tutor-skills](https://github.com/RoundTable02/tutor-skills).
+
+## License
+
+[MIT](LICENSE). The bundled fonts are under the SIL Open Font License 1.1; see [LICENSE](LICENSE) for
+third-party notices.

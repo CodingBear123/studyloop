@@ -86,8 +86,9 @@ Follow `references/templates.md`:
   Use old exam questions where they fit, with their source.
 - Seed `question-bank/<slug>.json` with 6–10 questions per area in the format of `../studyloop/references/app.md`:
   every question has `id` (`<prefix>-001`), `concept`, `type`, `difficulty`, `explanation`; use the types the old
-  exams use (`single`, `multi`, `kprim`, `numeric`, `open`, see `quiz-rules.md`); every type but open has
-  `answer`, open has `model_answer`; give `ref` (`"Note title#Heading"`) for the section that answers it.
+  exams use (`single`, `multi`, `kprim`, `numeric`, `open`, see `quiz-rules.md`; `custom` with a widget
+  only when the exam has exercises none of them can show, see `../studyloop/references/custom-widgets.md`);
+  every type but open has `answer`, open has `model_answer`; give `ref` (`"Note title#Heading"`) for the section that answers it.
   Follow `../studyloop/references/quiz-rules.md`. These power the page's
   practice rounds, so they must be correct: double-check every answer key, and run code you put in questions
   when you can.

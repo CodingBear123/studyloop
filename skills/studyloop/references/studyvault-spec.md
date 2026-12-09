@@ -9,6 +9,7 @@ StudyVault/
 ├── studyvault.json              manifest (below)
 ├── Learning Dashboard.md        GENERATED from concepts/ by `studyvault.py recompute`
 ├── tasks.json                   to-do list / study plan shown on the page (optional)
+├── .chats/<id>.json             Ask threads saved by the page (hidden from Obsidian)
 ├── 00-Dashboard/                MOC, Quick Reference, Exam Traps, Exam Blueprint (optional)
 ├── 01-<Area-Folder>/            notes for one area + one "<NN> Practice - <Title>.md"
 ├── ...
@@ -16,6 +17,7 @@ StudyVault/
 ├── concepts/<slug>.md           concept tracker, one per area
 └── question-bank/
     ├── <slug>.json              question bank, one per area
+    ├── widgets/<name>.html      custom exercise widgets (see custom-widgets.md)
     ├── rounds/current.json      round Claude wrote for the page
     └── results/<round_id>.json  submitted rounds; latest.json = the last one
 ```
@@ -99,9 +101,10 @@ heading and bullet labels, and the dashboard's headings and levels. German track
 
 ## `Learning Dashboard.md`
 
-Generated. One row per manifest area, in manifest order: correct, wrong, rate, level, `[[concepts/<slug>]]`;
-then a total row and Stats (total questions, cumulative rate, unresolved and resolved concepts, weakest and
-strongest area). Levels: Weak 0–39% · Fair 40–69% · Good 70–89% · Mastered 90–100% · Unmeasured.
+Generated. One row per manifest area, in manifest order: solved, open, rate, level, `[[concepts/<slug>]]`;
+then a total row and Stats (total questions, solved share, unresolved and resolved concepts, weakest and
+strongest area). Rate = solved / (solved + open) concepts, i.e. the share of tested concepts that were right on
+their last attempt; untested concepts don't count. Levels: Weak 0–39% · Fair 40–69% · Good 70–89% · Mastered 90–100% · Unmeasured.
 Status words in a German vault (`"language": "de"`): `offen`, `gelöst`, `neu`. Older vaults used 🔴 🟢 ⚪ and
 🟥 🟨 🟩 🟦 ⬜; they still parse, and `recompute` rewrites them as words.
 Anything you write in it is overwritten by the next `recompute`; put notes in `00-Dashboard/` instead.
@@ -119,12 +122,17 @@ Errors (exit code 1):
 - a concept tracker or bank file without a manifest area, or an area without a tracker
 - malformed tracker rows, duplicate concepts, `correct > attempts`, bad dates, open rows without an error note,
   untested rows that aren't `0 | 0 | -`
-- invalid bank JSON, wrong `area` key, duplicate ids, invalid questions, a question without `answer` (except open)
+- invalid bank JSON, wrong `area` key, duplicate ids, invalid questions, a question without `answer` (except open
+  and custom)
+- a custom question whose widget file is missing; a widget that breaks its contract (network, external scripts or
+  URLs, storage, reaching into the page, over 100 KB, never calls `studyloop.onInit`/`studyloop.answer`)
 - invalid results JSON or `tasks.json`
 - `Learning Dashboard.md` missing or different from what `recompute` would write
 
 Warnings:
 - `NN-` folders missing from the manifest; area without a practice file; missing bank file
 - bank questions without a `concept`; results not recorded yet; problems in `rounds/current.json`
+- custom questions with neither `answer` nor `model_answer`; widgets with hard-coded colours, no keyboard
+  handling, or their own `postMessage`; malformed `.chats/` threads
 - broken `[[wiki links]]` (code and dot folders are ignored; vault-root paths like `HS26/X/StudyVault/…` resolve)
 - error notes without a table row

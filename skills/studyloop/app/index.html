@@ -379,6 +379,9 @@ pre code, pre code.hljs { display: block; padding: 12px 16px; background: transp
 .locked .tf label { cursor: default; }
 .kp.correct { border-color: var(--ok); background: var(--ok-soft); } .kp.wrong { border-color: var(--bad); border-style: dashed; }
 .kp .flag { position: absolute; right: 12px; top: -10px; background: var(--surface); }
+.widget { margin-top: 20px; }
+.widget iframe { display: block; width: 100%; height: 120px; border: 0; background: transparent; color-scheme: normal; }
+.widget .wstatus:empty { display: none; }
 .numrow { display: flex; gap: 8px; align-items: center; margin-top: 20px; } .numrow .field { max-width: 16rem; }
 .numrow .unit { font-weight: 500; color: var(--ink-2); } .numrow .err:empty { display: none; }
 .optedit { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; margin-bottom: 8px; }
@@ -507,6 +510,28 @@ img.embed { display: block; margin: .5rem 0; }
 @starting-style { .ask--dock:not([hidden]) { opacity: 0; transform: translateY(8px); } }
 .ask--dock .thread { max-height: min(45vh, 26rem); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 
+/* ---------- chats ---------- */
+.chats { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--gap); align-items: start; }
+@media (max-width: 860px) { .chats { grid-template-columns: 1fr; } }
+.clist { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; padding: 12px; }
+@media (max-width: 860px) { .clist { position: static; max-height: 22rem; } }
+.clist .field { min-height: 36px; margin-bottom: 12px; }
+.clist ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.clist a { display: grid; gap: 4px; padding: 8px 10px; border-radius: var(--r-sm); color: var(--ink); text-decoration: none; }
+@media (hover: hover) { .clist a:hover { background: var(--raised); } }
+.clist a[aria-current="page"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+.clist .ct { font-size: .875rem; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.clist .cm { display: flex; gap: 8px; align-items: center; font-size: .75rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.chip--code { background: var(--slate-soft); color: var(--slate); }
+.chip--ask { background: var(--accent-soft); color: var(--accent-text); }
+.transcript { display: grid; gap: 12px; }
+.transcript .tools { font-size: .8125rem; color: var(--ink-3); padding: 0 14px; }
+.transcript .tools summary { cursor: pointer; }
+.transcript .tools ul { margin: 4px 0 0; padding-left: 18px; }
+.chat-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 16px; }
+.chat-head h2 { flex: 1 1 16rem; margin: 0; font-size: 1.25rem; }
+.chats .ask { margin-top: 0; }
+
 /* highlight.js: the same five muted inks as the callouts, nothing brighter. Every token starts as ink, so
    classes the CDN theme colours for light backgrounds (subst, operator, name...) never go dark-on-dark */
 .hljs { color: var(--ink) !important; background: transparent !important; }
@@ -544,7 +569,7 @@ img.embed { display: block; margin: .5rem 0; }
   <select id="vault" class="field"></select>
   <div class="top__tools">
   <button type="button" class="btn btn--sm btn--mint" id="update-btn" hidden>Update</button>
-  <label class="modelpick" id="modelpick" hidden><span>Claude</span><select id="model" class="field" aria-label="Claude model for checks and questions"></select></label>
+  <div class="modelpick" id="modelpick" hidden><span id="provider-one" hidden></span><select id="provider" class="field" aria-label="Provider for checks and questions" hidden></select><select id="model" class="field" aria-label="Model for checks and questions"></select></div>
   </div>
   <button type="button" class="icon-btn themes" id="theme-toggle" aria-label="Switch to dark mode">
     <svg class="i-moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
@@ -552,7 +577,7 @@ img.embed { display: block; margin: .5rem 0; }
   </button>
 </header>
 <div class="tabs-wrap"><nav class="tabs" aria-label="Sections">
-  <button type="button" data-view="quiz" aria-current="page">Quiz</button><button type="button" data-view="notes">Notes</button><button type="button" data-view="progress">Progress</button><button type="button" data-view="bank">Question bank</button>
+  <button type="button" data-view="quiz" aria-current="page">Quiz</button><button type="button" data-view="notes">Notes</button><button type="button" data-view="progress">Progress</button><button type="button" data-view="chats">Chats</button><button type="button" data-view="bank">Question bank</button>
 </nav>
   <div class="stats">
     <p class="stat"><b id="today-count">0</b><span id="today-label">/ 12 questions today</span></p>
@@ -562,7 +587,7 @@ img.embed { display: block; margin: .5rem 0; }
 <main id="app"></main>
 <dialog class="drawer" id="drawer" aria-label="Note">
   <div class="drawer__bar"><button class="icon-btn" id="dr-back" aria-label="Back to the previous note" hidden><svg aria-hidden="true"><use href="#i-back"/></svg></button>
-    <p class="meta grow" id="dr-where"></p><button type="button" class="btn btn--sm" id="dr-ask" hidden aria-expanded="false"><svg aria-hidden="true"><use href="#i-ask"/></svg>Ask Claude</button><a class="link-btn" id="dr-obsidian" href="#">Open in Obsidian</a>
+    <p class="meta grow" id="dr-where"></p><button type="button" class="btn btn--sm" id="dr-ask" hidden aria-expanded="false"><svg aria-hidden="true"><use href="#i-ask"/></svg><span data-ai="Ask {ai}">Ask Claude</span></button><a class="link-btn" id="dr-obsidian" href="#">Open in Obsidian</a>
     <button class="icon-btn" id="dr-close" aria-label="Close the note"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div class="drawer__body" id="dr-body"></div>
 </dialog>
@@ -572,7 +597,7 @@ img.embed { display: block; margin: .5rem 0; }
 const $ = (s, el = document) => el.querySelector(s);
 const LET = "ABCDEFGH";
 // ---- question types: single, multi (select all that apply), kprim (true/false per statement), numeric, open ----
-const TYPE_NAMES = { single: "Single choice", multi: "Multiple choice", kprim: "Kprim (true/false)", numeric: "Number", open: "Open answer" };
+const TYPE_NAMES = { single: "Single choice", multi: "Multiple choice", kprim: "Kprim (true/false)", numeric: "Number", open: "Open answer", custom: "Custom exercise" };
 const TYPE_CHIP = { multi: "select all that apply", kprim: "Kprim", numeric: "number", open: "open answer" };
 // "1'250.5", "1 250,5", "-3/4", "7.7%" -> number; null if it isn't one
 function parseNum(src) {
@@ -611,13 +636,26 @@ function grade(q, a = {}) {
       return { has: !!t, value: v, correct: t && typeof q.answer === "number" ? v !== null && Math.abs(v - q.answer) <= tolOf(q) : null,
         text: t + (t && q.unit ? " " + q.unit : ""), short: t ? JSON.stringify(t) : "-" };
     }
+    case "custom": {
+      if (a.fallback) return { has: !!t, correct: null, text: t, short: JSON.stringify(a.text || "") };
+      const has = a.value !== undefined && a.value !== null, g = a.graded || null;
+      const correct = has && hasKey(q) ? (typeof g?.correct === "boolean" ? g.correct : sameJSON(a.value, q.answer)) : null;
+      const text = has ? String(a.summary || JSON.stringify(a.value)) : "";
+      return { has, correct, complete: a.complete !== false, right: g?.right ?? null, of: g?.of ?? null, feedback: g?.feedback || "",
+        text, short: has ? JSON.stringify(text) : "-" };
+    }
     default: return { has: !!t, correct: null, text: t, short: JSON.stringify(a.text || "") };
   }
 }
+// Same JSON value, whatever the key order of objects.
+const canon = v => Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v;
+const sameJSON = (x, y) => JSON.stringify(canon(x)) === JSON.stringify(canon(y));
 const keyText = q => q.type === "single" ? LET[q.answer] : q.type === "multi" ? q.answer.map(j => LET[j]).join(", ")
   : q.type === "kprim" ? q.answer.map((x, j) => `${j + 1} ${tr(x ? "true" : "false")}`).join(", ")
-  : q.type === "numeric" ? fmtNum(q.answer) + (q.tolerance ? ` ± ${fmtNum(q.tolerance)}` : "") + (q.unit ? " " + q.unit : "") : "";
-const hasKey = q => q.type === "single" ? Number.isInteger(q.answer) : q.type === "numeric" ? typeof q.answer === "number" : Array.isArray(q.answer);
+  : q.type === "numeric" ? fmtNum(q.answer) + (q.tolerance ? ` ± ${fmtNum(q.tolerance)}` : "") + (q.unit ? " " + q.unit : "")
+  : q.type === "custom" ? (q.answer_text || tr("shown in the exercise")) : "";
+const hasKey = q => q.type === "single" ? Number.isInteger(q.answer) : q.type === "numeric" ? typeof q.answer === "number"
+  : q.type === "custom" ? q.answer !== undefined && q.answer !== null : Array.isArray(q.answer);
 const GOAL = 12;  // questions per day for a full streak cell
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let toastT;
@@ -630,7 +668,15 @@ const say = plain => plain;
 // Note and question content is never touched.
 let LANG = "en";
 const DE = {
-  "Subject": "Fach", "Update": "Aktualisieren", "Claude model for checks and questions": "Claude-Modell für Prüfungen und Fragen",
+  "Chats": "Chats", "Chat": "Chat", "Filter chats": "Chats filtern", "Pick a chat on the left.": "Wähle links einen Chat.",
+  "No chat matches.": "Kein Chat passt.", "No chats yet. Ask Claude about a question or a note, or run /studyloop in this folder.": "Noch keine Chats. Frag Claude zu einer Frage oder Notiz, oder starte /studyloop in diesem Ordner.",
+  "Copy resume command": "Befehl zum Fortsetzen kopieren", "Copied: paste it into a terminal": "Kopiert: im Terminal einfügen", "Copy this command:": "Kopiere diesen Befehl:",
+  "Ask thread": "Frage-Verlauf", "Claude Code session": "Claude-Code-Sitzung", "Open the note": "Notiz öffnen",
+  "Delete this Ask thread? This can't be undone.": "Diesen Verlauf löschen? Das lässt sich nicht rückgängig machen.",
+  "Saved under Chats.": "Unter Chats gespeichert.", "New thread": "Neuer Verlauf",
+  "Custom exercise": "Eigene Übung", "This exercise couldn't load": "Diese Übung konnte nicht laden", "Describe your answer instead": "Beschreibe deine Antwort stattdessen",
+  "The exercise reported an error": "Die Übung meldete einen Fehler", "shown in the exercise": "in der Übung gezeigt",
+  "Subject": "Fach", "Update": "Aktualisieren", "Model": "Modell", "Model for checks and questions": "Modell für Prüfungen und Fragen", "Provider for checks and questions": "Anbieter für Prüfungen und Fragen", "Default model": "Standardmodell",
   "Switch to dark mode": "Zum dunklen Modus wechseln", "Switch to light mode": "Zum hellen Modus wechseln",
   "Sections": "Bereiche", "Quiz": "Quiz", "Notes": "Notizen", "Progress": "Fortschritt", "Question bank": "Fragenbank",
   "day streak": "Tage in Folge", "Note": "Notiz", "Back to the previous note": "Zurück zur vorherigen Notiz",
@@ -639,11 +685,9 @@ const DE = {
   "Number": "Zahl", "Open answer": "Offene Antwort", "select all that apply": "alle zutreffenden", "number": "Zahl", "open answer": "offene Antwort",
   "Filter notes": "Notizen filtern", "This vault has no notes yet.": "Dieser Vault hat noch keine Notizen.", "No note matches.": "Keine Notiz passt.",
   "Newest of each": "Jeweils das neueste", "Specific version": "Bestimmte Version", "Other model ID…": "Andere Modell-ID…",
-  "Ask Claude about this note": "Claude zu dieser Notiz fragen", "Ask Claude": "Claude fragen", "You": "Du",
-  "Your question for Claude": "Deine Frage an Claude", "Ask a follow-up": "Nachfragen", "e.g. Why is my answer wrong?": "z. B. Warum ist meine Antwort falsch?",
+  "You": "Du",
+  "Ask a follow-up": "Nachfragen", "e.g. Why is my answer wrong?": "z. B. Warum ist meine Antwort falsch?",
   "Ask": "Fragen", "The study server isn't running.": "Der Studyloop-Server läuft nicht.", "the study server isn't running": "der Studyloop-Server läuft nicht",
-  "Claude reads this note. Enter sends, Shift+Enter adds a line.": "Claude liest diese Notiz. Enter sendet, Shift+Enter gibt eine neue Zeile.",
-  "Claude sees the question, your answer and the note section. Enter sends, Shift+Enter adds a line.": "Claude sieht die Frage, deine Antwort und den Notizabschnitt. Enter sendet, Shift+Enter gibt eine neue Zeile.",
   "Leave this round? Your answers are lost.": "Runde verlassen? Deine Antworten gehen verloren.", "Leave this round?": "Runde verlassen?",
   "Start": "Starten", "Practice": "Üben", "Open concepts come up 4× as often": "Offene Konzepte kommen 4× so oft dran", "open concepts": "offene Konzepte",
   "Question type": "Fragetyp", "All types": "Alle Typen", "Start 4-question round": "Runde mit 4 Fragen starten", "Select none": "Keine wählen", "Select all": "Alle wählen",
@@ -658,7 +702,7 @@ const DE = {
   "Your answer (Tab inserts 4 spaces)": "Deine Antwort (Tab fügt 4 Leerzeichen ein)",
   "Correct": "Richtig", "Skipped": "Übersprungen", "Not quite": "Nicht ganz", "answer": "Lösung", "Model answer": "Musterlösung", "Right": "Richtig",
   "that isn't a number": "das ist keine Zahl", "full points": "volle Punktzahl", "half points": "halbe Punktzahl", "no points": "keine Punkte",
-  "checked by Claude": "von Claude geprüft", "your call": "selbst bewertet", "I had it": "Hatte ich", "I missed it": "Hatte ich nicht", "Check with Claude": "Von Claude prüfen lassen",
+  "your call": "selbst bewertet", "I had it": "Hatte ich", "I missed it": "Hatte ich nicht",
   "Compare your answer with the model answer, or let Claude check it. Either way it goes into your concept tracker.": "Vergleich deine Antwort mit der Musterlösung oder lass Claude sie prüfen. So oder so kommt sie in deinen Konzept-Tracker.",
   "Compare your answer with the model answer. Either way it goes into your concept tracker.": "Vergleich deine Antwort mit der Musterlösung. So oder so kommt sie in deinen Konzept-Tracker.",
   "Sent": "Gesendet", "Start it again (": "Starte ihn neu (", "), then save. Your answers stay on this page.": ") und speichere dann. Deine Antworten bleiben auf dieser Seite.",
@@ -697,8 +741,15 @@ const DE = {
 };
 const DE_PAT = [
   [/^“(.*)” isn't in this vault$/s, "„$1“ ist nicht in diesem Vault"], [/^Read: (.*)$/s, "Nachlesen: $1"], [/^(.*) \+(\d+) more$/s, "$1 +$2 weitere"],
-  [/^(.+) \(newest\)$/, "$1 (neuestes)"], [/^Claude (.+) is thinking…$/, "Claude $1 denkt nach…"], [/^Claude (.+) is reading your answer…$/, "Claude $1 liest deine Antwort…"],
-  [/^Claude (.+) answers from now on$/, "Ab jetzt antwortet Claude $1"], [/^Q(\d+) is unanswered\. Submit anyway\?$/, "F$1 ist unbeantwortet. Trotzdem abgeben?"],
+  [/^(.+) \(newest\)$/, "$1 (neuestes)"], [/^(.+) is thinking…$/, "$1 denkt nach…"], [/^(.+) is reading your answer…$/, "$1 liest deine Antwort…"],
+  [/^(\S+) reads this note\. Enter sends, Shift\+Enter adds a line\.$/, "$1 liest diese Notiz. Enter sendet, Shift+Enter gibt eine neue Zeile."],
+  [/^(\S+) sees the question, your answer and the note section\. Enter sends, Shift\+Enter adds a line\.$/, "$1 sieht die Frage, deine Antwort und den Notizabschnitt. Enter sendet, Shift+Enter gibt eine neue Zeile."],
+  [/^Ask (.+) about this note$/, "$1 zu dieser Notiz fragen"], [/^Ask (\S+)$/, "$1 fragen"], [/^Your question for (.+)$/, "Deine Frage an $1"],
+  [/^Check with (.+)$/, "Von $1 prüfen lassen"], [/^checked by (.+)$/, "von $1 geprüft"], [/^(.+) \(default model\)$/, "$1 (Standardmodell)"],
+  [/^Compare your answer with the model answer, or let (.+) check it\. Either way it goes into your concept tracker\.$/, "Vergleich deine Antwort mit der Musterlösung oder lass $1 sie prüfen. So oder so kommt sie in deinen Konzept-Tracker."],
+  [/^Open answers still need a grade: compare them with the model answer below or let (.+) check them\.$/, "Offene Antworten brauchen noch eine Bewertung: Vergleich sie unten mit der Musterlösung oder lass $1 sie prüfen."],
+  [/^(\S+) model ID, for example (\S+):$/, "$1-Modell-ID, zum Beispiel $2:"], [/^That isn't a (\S+) model ID$/, "Das ist keine $1-Modell-ID"],
+  [/^(.+) answers from now on$/, "Ab jetzt antwortet $1"], [/^Q(\d+) is unanswered\. Submit anyway\?$/, "F$1 ist unbeantwortet. Trotzdem abgeben?"],
   [/^Delete: (.*)$/s, "Löschen: $1"], [/^Delete (.+)\?$/, "$1 löschen?"], [/^Edit (.+)$/, "$1 bearbeiten"],
   [/^Round from Claude · (\d+) questions$/, "Runde von Claude · $1 Fragen"], [/^Round from Claude · (.*)$/, "Runde von Claude · $1"], [/^Practice round · (.*)$/, "Übungsrunde · $1"],
   [/^(\d+) open$/, "$1 offen"], [/^(\d+) of (\d+) done$/, "$1 von $2 erledigt"], [/^(\d+) of (\d+) answered$/, "$1 von $2 beantwortet"], [/^(\d+) of (\d+) right$/, "$1 von $2 richtig"],
@@ -714,6 +765,8 @@ const DE_PAT = [
   [/^auto: (.*)$/s, "automatisch: $1"], [/^(\d+) changes$/, "$1 Änderungen"], [/^1 change on GitHub/, "1 Änderung auf GitHub"], [/^(\d+) changes on GitHub/, "$1 Änderungen auf GitHub"],
   [/^Update Studyloop \((.+)\)\? The page reloads when it's done; nothing in your vaults changes\.$/, (_, n) => `Studyloop aktualisieren (${tr(n)})? Die Seite lädt danach neu; an deinen Vaults ändert sich nichts.`],
   [/^Round not found: (.*)$/s, "Runde nicht gefunden: $1"],
+  [/^(\d+) messages?$/, (_, n) => n === "1" ? "1 Nachricht" : n + " Nachrichten"], [/^Used (\d+) tools?$/, (_, n) => n === "1" ? "1 Werkzeug benutzt" : n + " Werkzeuge benutzt"],
+  [/^it didn't start within (\d+) seconds$/, "sie ist nicht innert $1 Sekunden gestartet"],
 ];
 function tr(s) {
   if (LANG !== "de" || typeof s !== "string") return s;
@@ -1113,7 +1166,7 @@ async function renderNotes() {
   app.innerHTML = `<div class="notes"><nav class="block tree" aria-label="Notes">
       <label class="sr-only" for="nfilter">Filter notes</label><input class="field" id="nfilter" type="search" placeholder="Filter notes" value="${esc(notesState.filter)}" autocomplete="off">
       <div id="ntree">${treeHTML()}</div></nav>
-    <section class="block" aria-label="Note"><div class="reader-bar"><p class="meta grow" id="nwhere"></p><button type="button" class="btn btn--sm" id="nask" hidden aria-expanded="false"><svg aria-hidden="true"><use href="#i-ask"/></svg>Ask Claude</button><a class="link-btn" id="nobs" href="#">Open in Obsidian</a></div><div id="nbody"></div></section></div>`;
+    <section class="block" aria-label="Note"><div class="reader-bar"><p class="meta grow" id="nwhere"></p><button type="button" class="btn btn--sm" id="nask" hidden aria-expanded="false"><svg aria-hidden="true"><use href="#i-ask"/></svg>${ai("Ask {ai}")}</button><a class="link-btn" id="nobs" href="#">Open in Obsidian</a></div><div id="nbody"></div></section></div>`;
   $("#nfilter").oninput = e => { notesState.filter = e.target.value; $("#ntree").innerHTML = treeHTML(); };
   $("#ntree").onclick = e => {
     const a = e.target.closest("a[data-path]"); if (!a) return;
@@ -1168,30 +1221,72 @@ function openInNotes(path, anc) {
 
 // ---- Ask Claude: a short thread per question or note; each message is one headless `claude -p` call ----
 const asks = {};
-const askState = k => asks[k] ||= { msgs: [], draft: "", busy: false, err: "", open: false, ctx: {} };
+const askState = k => asks[k] ||= { msgs: [], draft: "", busy: false, err: "", open: false, ctx: {}, tid: null, loaded: false };
+// Ask threads are saved per vault (.chats/); key -> id of the latest saved thread, so a box reopens it after a reload.
+let savedThreads = {};
+async function loadSavedThreads() {
+  savedThreads = {};
+  try {
+    for (const c of (await api("/api/chats")).chats) if (c.source === "ask" && c.key && !savedThreads[c.key]) savedThreads[c.key] = c.id;
+  } catch (_) {}
+}
+// Fill an open, empty box with its saved thread (once).
+async function restoreAsk(k) {
+  const s = askState(k);
+  if (s.loaded || s.msgs.length) return;
+  s.loaded = true;
+  const id = s.tid || savedThreads[k];
+  if (!id) return;
+  try {
+    const t = await api("/api/chat?source=ask&id=" + encodeURIComponent(id));
+    if (s.msgs.length) return;
+    s.tid = t.id; s.msgs = t.turns.map(m => ({ role: m.role, text: m.text, model: m.model }));
+    paintAsk(document.querySelector(`[data-ask="${CSS.escape(k)}"]`));
+  } catch (_) {}
+}
 const ALIASES = ["sonnet", "opus", "haiku", "fable"];
+const PROV = { claude: "Claude", openai: "GPT", gemini: "Gemini", ollama: "Ollama" };
+let providers = [];  // from /api/vaults: [{id, name, via, models}], only those this computer has
 const cap = w => w.charAt(0).toUpperCase() + w.slice(1);
-// "claude-opus-4-8" -> "Opus 4.8", "opus" -> "Opus"; anything else is shown as it is.
+const provOf = id => (/^(openai|gemini|ollama)(:|$)/.exec(id || "") || [, "claude"])[1];
+const okId = x => typeof x === "string" && (providers.some(p => p.models.includes(x)) || ALIASES.includes(x)
+  || /^claude-[a-z0-9][a-z0-9.-]{0,60}(\[1m\])?$/.test(x) || /^(openai|gemini|ollama):[A-Za-z0-9][A-Za-z0-9._:\/-]{0,80}$/.test(x) || /^(openai|gemini)$/.test(x));
+const usable = x => okId(x) && providers.some(p => p.id === provOf(x));
+// "claude-opus-4-8" -> "Opus 4.8", "opus" -> "Opus", "ollama:qwen3:8b" -> "qwen3:8b", "openai" -> ""
 function modelName(id) {
   if (!id) return "";
+  if (provOf(id) !== "claude") return id.includes(":") ? id.slice(id.indexOf(":") + 1) : "";
   if (ALIASES.includes(id)) return cap(id);
   const m = /^claude-([a-z]+)-(\d+(?:-\d+)?)(\[1m\])?$/.exec(id);
   return m ? `${cap(m[1])} ${m[2].replace("-", ".")}${m[3] ? " 1M" : ""}` : id;
 }
+// Who answered: "Claude Opus 4.8", "GPT", "Gemini gemini-2.5-pro", "Ollama llama3.2"
+const whoName = id => `${PROV[provOf(id)]} ${modelName(id)}`.trim();
+// The name in buttons and hints: Claude, GPT, Gemini, or the Ollama model ("Llama3.2")
+function aiName(id = currentModel()) {
+  const p = provOf(id);
+  return p === "ollama" ? cap(id.slice(7).split(":")[0].split("/").pop()) || "Ollama" : PROV[p];
+}
+// Text that names the picked model ("Ask Claude"); paintAi() redoes it when the model changes.
+const aiText = tpl => tpl.replaceAll("{ai}", aiName());
+const ai = tpl => `<span data-ai="${esc(tpl)}">${esc(aiText(tpl))}</span>`;
+function paintAi() {
+  document.querySelectorAll("[data-ai]").forEach(el => { const t = aiText(el.dataset.ai); if (el.textContent !== tr(t)) el.textContent = t; });
+  document.querySelectorAll("[data-ai-attr]").forEach(el => { const [a, tpl] = el.dataset.aiAttr.split("|"); el.setAttribute(a, aiText(tpl)); });
+}
 let defaultModel = "sonnet";
-function modelOptions(ms, extra) {
-  const all = [...ms, ...(extra && !ms.includes(extra) ? [extra] : [])];
-  const latest = all.filter(x => ALIASES.includes(x)), pinned = all.filter(x => !ALIASES.includes(x));
-  const opt = (x, label) => `<option value="${esc(x)}">${esc(label || modelName(x))}</option>`;
-  return (latest.length ? `<optgroup label="Newest of each">${latest.map(x => opt(x, modelName(x) + " (newest)")).join("")}</optgroup>` : "")
-    + (pinned.length ? `<optgroup label="Specific version">${pinned.map(x => opt(x)).join("")}</optgroup>` : "")
-    + `<option value="__other">Other model ID…</option>`;
+// The model list of one provider; `extra` is a typed-in ID that isn't in it.
+function modelOptions(pid, extra) {
+  const p = providers.find(x => x.id === pid) || { models: [] };
+  const ms = [...p.models, ...(extra && provOf(extra) === pid && !p.models.includes(extra) ? [extra] : [])];
+  const label = x => pid === "claude" ? modelName(x) + (ALIASES.includes(x) ? " (newest)" : "") : modelName(x) || "Default model";
+  return ms.map(x => `<option value="${esc(x)}">${esc(label(x))}</option>`).join("") + `<option value="__other">Other model ID…</option>`;
 }
 function currentModel() { const m = $("#model"); return (m && m.value && m.value !== "__other" && m.value) || defaultModel; }
 function noteAskHTML(note) {
   const k = "n:" + note.path, s = askState(k);
   s.ctx = { note: { path: note.path, anchor: "" } };
-  return `<section class="ask ask--dock" data-ask="${esc(k)}" aria-label="Ask Claude about this note" hidden></section>`;
+  return `<section class="ask ask--dock" data-ask="${esc(k)}" aria-label="${esc(aiText("Ask {ai} about this note"))}" data-ai-attr="aria-label|Ask {ai} about this note" hidden></section>`;
 }
 // The note's ask box opens from the button above the note and stays docked at the bottom of the reader.
 function wireNoteAsk(btn, body, note) {
@@ -1213,7 +1308,7 @@ function wireNoteAsk(btn, body, note) {
   };
   body.addEventListener("click", body._askClose);
 }
-function askToggleHTML(k) { return `<button type="button" class="btn btn--sm" data-ask-toggle="${esc(k)}" aria-expanded="${askState(k).open}"><svg aria-hidden="true"><use href="#i-ask"/></svg>Ask Claude</button>`; }
+function askToggleHTML(k) { return `<button type="button" class="btn btn--sm" data-ask-toggle="${esc(k)}" aria-expanded="${askState(k).open}"><svg aria-hidden="true"><use href="#i-ask"/></svg>${ai("Ask {ai}")}</button>`; }
 function wireAsks(root) {
   root.querySelectorAll("[data-ask]").forEach(paintAsk);
   root.querySelectorAll("[data-ask-toggle]").forEach(b => b.onclick = () => {
@@ -1227,15 +1322,18 @@ function paintAsk(node) {
   const k = node.dataset.ask, s = askState(k);
   node.hidden = !s.open;
   if (!s.open) { node.innerHTML = ""; return; }
-  const isNote = k.startsWith("n:");
-  node.innerHTML = `${isNote ? `<div class="ask-top"><h2 class="ask-h">Ask Claude about this note</h2><button type="button" class="icon-btn" data-ask-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>` : ""}<div class="thread">${s.msgs.map(m => `<div class="msg msg--${m.role}"><p class="meta">${m.role === "user" ? "You" : "Claude " + esc(modelName(m.model))}</p>
+  if (!s.loaded) restoreAsk(k);
+  const isNote = k.startsWith("n:"), isChat = k.startsWith("t:");
+  node.innerHTML = `${isNote ? `<div class="ask-top"><h2 class="ask-h">${ai("Ask {ai} about this note")}</h2><button type="button" class="icon-btn" data-ask-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>` : ""}<div class="thread">${s.msgs.map(m => `<div class="msg msg--${m.role}"><p class="meta">${m.role === "user" ? "You" : esc(whoName(m.model))}</p>
       <div class="prose">${m.role === "user" ? `<p>${esc(m.text).replace(/\n/g, "<br>")}</p>` : renderMD(m.text)}</div></div>`).join("")}</div>
-    ${s.busy ? `<p class="meta" aria-live="polite" style="margin-top:.7rem"><span class="spin" aria-hidden="true"></span> Claude ${esc(modelName(currentModel()))} is thinking…</p>` : ""}
+    ${s.busy ? `<p class="meta" aria-live="polite" style="margin-top:.7rem"><span class="spin" aria-hidden="true"></span> ${esc(whoName(currentModel()))} is thinking…</p>` : ""}
     ${s.err ? `<p class="small" style="margin-top:.6rem"><span class="err">${esc(s.err)}</span></p>` : ""}
-    <form class="askform"><label class="sr-only" for="ask-${esc(k)}">Your question for Claude</label>
-      <textarea class="field" id="ask-${esc(k)}" rows="2" placeholder="${esc(tr(s.msgs.length ? "Ask a follow-up" : isNote ? "Ask Claude about this note" : "e.g. Why is my answer wrong?"))}">${esc(s.draft)}</textarea>
+    <form class="askform"><label class="sr-only" for="ask-${esc(k)}">${ai("Your question for {ai}")}</label>
+      <textarea class="field" id="ask-${esc(k)}" rows="2" placeholder="${esc(tr(s.msgs.length ? "Ask a follow-up" : isNote ? aiText("Ask {ai} about this note") : "e.g. Why is my answer wrong?"))}">${esc(s.draft)}</textarea>
       <button class="btn btn--sm btn--mint" type="submit" ${s.busy ? "disabled" : ""}>Ask</button></form>
-    ${s.msgs.length ? "" : `<p class="meta note-hint">${isNote ? "Claude reads this note" : "Claude sees the question, your answer and the note section"}. Enter sends, Shift+Enter adds a line.</p>`}`;
+    ${s.msgs.length ? (isChat ? "" : `<p class="meta note-hint">Saved under Chats. <button type="button" class="link-btn" data-ask-new>New thread</button></p>`) : `<p class="meta note-hint">${ai(isNote ? "{ai} reads this note. Enter sends, Shift+Enter adds a line." : "{ai} sees the question, your answer and the note section. Enter sends, Shift+Enter adds a line.")}</p>`}`;
+  const fresh = node.querySelector("[data-ask-new]");
+  if (fresh) fresh.onclick = () => { s.msgs = []; s.tid = null; s.err = ""; delete savedThreads[k]; paintAsk(node); node.querySelector("textarea")?.focus(); };
   const th = node.querySelector(".thread"); if (th) th.scrollTop = th.scrollHeight;
   const ta = node.querySelector("textarea");
   ta.oninput = () => { s.draft = ta.value; };
@@ -1245,13 +1343,16 @@ function paintAsk(node) {
 async function sendAsk(k) {
   const s = askState(k), text = s.draft.trim();
   if (!text || s.busy) return;
-  const history = s.msgs.map(m => ({ role: m.role, text: m.text }));
   s.msgs.push({ role: "user", text }); s.draft = ""; s.busy = true; s.err = "";
   const repaint = () => { const node = document.querySelector(`[data-ask="${CSS.escape(k)}"]`); paintAsk(node); return node; };
   repaint();
   try {
-    const r = await api("/api/ask", { method: "POST", body: JSON.stringify({ ...s.ctx, message: text, history, model: currentModel() }) });
+    const body = s.tid ? { thread_id: s.tid } : { ...s.ctx, key: k };
+    const r = await api("/api/ask", { method: "POST", body: JSON.stringify({ ...body, message: text, model: currentModel() }) });
     s.msgs.push({ role: "claude", text: r.answer, model: r.model });
+    s.tid = r.thread_id; s.loaded = true; savedThreads[k] = r.thread_id;
+    const row = chatsState.list?.find(c => c.source === "ask" && c.id === r.thread_id);
+    if (row) { row.messages = s.msgs.length; row.updated = new Date().toISOString(); if ($("#clist")) paintChatList(); }
   } catch (e) { s.msgs.pop(); s.draft = text; s.err = e.message === "Failed to fetch" ? "The study server isn't running." : e.message; }
   s.busy = false;
   repaint()?.querySelector("textarea")?.focus();
@@ -1260,10 +1361,136 @@ function questionCtx(q, i) {
   const a = answers[i] || {};
   const g = grade(q, a), student = g.has ? g.text : q.type === "open" ? "(left empty)" : "(skipped)";
   const question = { area: q.area, id: q.id, type: q.type, prompt: q.prompt, code: q.code, options: q.options, statements: q.statements,
-    unit: q.unit, tolerance: q.tolerance, model_answer: q.model_answer, explanation: q.explanation };
+    unit: q.unit, tolerance: q.tolerance, model_answer: q.model_answer, explanation: q.explanation,
+    kind: q.kind, widget: q.widget, data: q.data, answer_text: q.answer_text };
   if (round.reveal && hasKey(q)) question.answer = q.answer;
   return { question, student, note: q.note ? { path: q.note.path, anchor: q.note.anchor } : null };
 }
+
+// ---- custom exercises: a widget Claude wrote (question-bank/widgets/<name>.html), run in a sandboxed frame ----
+// The frame gets an opaque origin (no allow-same-origin) and a CSP without network access: it can't read the page,
+// the API or cookies. It talks to the page only through the studyloop helper below (postMessage underneath).
+const widgetSrc = new Map();
+function widgetSource(name) {
+  if (!widgetSrc.has(name)) widgetSrc.set(name, api("/api/widget?name=" + encodeURIComponent(name)).then(r => r.source).catch(e => { widgetSrc.delete(name); throw e; }));
+  return widgetSrc.get(name);
+}
+const THEME_VARS = ["--bg", "--surface", "--raised", "--field", "--ink", "--ink-2", "--ink-3", "--line", "--line-2", "--accent", "--accent-text",
+  "--on-accent", "--accent-soft", "--accent-line", "--primary", "--on-primary", "--primary-hover", "--ok", "--ok-soft", "--bad", "--bad-soft",
+  "--warn", "--warn-soft", "--slate", "--slate-soft", "--plum", "--plum-soft", "--select", "--sans", "--serif", "--mono", "--r-sm", "--r", "--r-lg",
+  "--ease", "--fast", "--mid"];
+function themeVars() {
+  const cs = getComputedStyle(document.documentElement);
+  return { scheme: document.documentElement.dataset.theme === "dark" ? "dark" : "light", vars: Object.fromEntries(THEME_VARS.map(v => [v, cs.getPropertyValue(v).trim()])) };
+}
+// Runs inside the frame before the widget's own code. The widget calls studyloop.onInit(fn), studyloop.answer(value, summary,
+// complete) and may set studyloop.grade = (value, key) => ({correct, right, of, feedback}).
+const WIDGET_BRIDGE = `(() => {
+  let initFn = null, ctx = null;
+  const post = m => parent.postMessage(Object.assign({ studyloop: 1 }, m), "*");
+  const theme = t => { const r = document.documentElement; r.dataset.theme = t.scheme; r.style.colorScheme = t.scheme;
+    for (const [k, v] of Object.entries(t.vars)) r.style.setProperty(k, v); };
+  const run = () => { try { initFn(ctx); } catch (e) { post({ type: "error", message: String(e && e.message || e) }); } };
+  window.studyloop = {
+    onInit(fn) { initFn = fn; if (ctx) run(); },
+    answer(value, summary, complete) { if (ctx && ctx.state === "answer") post({ type: "answer", value: value === undefined ? null : JSON.parse(JSON.stringify(value)), summary: String(summary == null ? "" : summary), complete: complete !== false }); },
+    grade: null,
+  };
+  addEventListener("message", e => {
+    if (e.source !== parent || !e.data || e.data.studyloop !== 1) return;
+    const m = e.data;
+    if (m.type === "init") { ctx = m; theme(m.theme); if (initFn) run(); }
+    else if (m.type === "theme") theme(m.theme);
+    else if (m.type === "grade") {
+      let result = null;
+      try { if (typeof studyloop.grade === "function") result = JSON.parse(JSON.stringify(studyloop.grade(m.value, m.key) || null)); } catch (err) { result = null; }
+      post({ type: "graded", id: m.id, result });
+    }
+  });
+  addEventListener("error", e => post({ type: "error", message: e.message }));
+  addEventListener("DOMContentLoaded", () => {
+    post({ type: "ready", hasInit: !!initFn });
+    // the lowest edge of anything, so absolutely positioned bits count too
+    const h = () => { let b = document.body.getBoundingClientRect().bottom;
+      for (const el of document.body.querySelectorAll("*")) { const r = el.getBoundingClientRect(); if (r.height) b = Math.max(b, r.bottom); }
+      post({ type: "height", height: Math.ceil(b + scrollY) }); };
+    new ResizeObserver(h).observe(document.body); new MutationObserver(h).observe(document.body, { subtree: true, childList: true, attributes: true }); h();
+  });
+})();`;
+function widgetDoc(source) {
+  const o = location.origin;
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src ${o}; img-src data:">
+<style>
+@font-face { font-family: "Instrument Sans"; src: url(${o}/fonts/instrument-sans-latin.woff2) format("woff2"); font-weight: 400 700; }
+@font-face { font-family: "Instrument Serif"; src: url(${o}/fonts/instrument-serif-latin.woff2) format("woff2"); font-weight: 400; }
+@font-face { font-family: "JetBrains Mono"; src: url(${o}/fonts/jetbrains-mono-latin.woff2) format("woff2"); font-weight: 400 600; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; display: flow-root; font: 400 1rem/1.5 var(--sans); color: var(--ink); background: transparent; }
+pre, code { font-family: var(--mono); font-size: .875rem; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style><script>${WIDGET_BRIDGE}<\/script></head><body>
+${source}
+</body></html>`;
+}
+const widgets = new Set();  // { frame, i, q, locked, status, onAnswer, ready, pending }
+let widgetSeq = 0;
+// Start every [data-wq] frame under root. onAnswer(i, answer) gets {value, summary, complete} while answering.
+function mountWidgets(root, qs, locked, onAnswer) {
+  for (const w of widgets) if (!w.frame.isConnected) widgets.delete(w);
+  root.querySelectorAll(".widget[data-wq]").forEach(async el => {
+    const i = +el.dataset.wq, q = qs[i], frame = el.querySelector("iframe"), status = el.querySelector(".wstatus");
+    const w = { frame, el, i, q, locked, status, onAnswer, ready: false, pending: new Map() };
+    widgets.add(w);
+    let src;
+    try { src = await widgetSource(q.widget); } catch (e) { return widgetFail(w, e.message); }
+    if (!frame.isConnected) return;
+    w.timer = setTimeout(() => { if (!w.ready) widgetFail(w, "it didn't start within 3 seconds"); }, 3000);
+    frame.srcdoc = widgetDoc(src);
+  });
+}
+function widgetInit(w) {
+  const q = w.q, a = (round && round.questions?.[w.i] === q ? answers[w.i] : null) || {};
+  const review = w.locked, key = review && round?.reveal && hasKey(q) ? q.answer : null;
+  let seed = 0; for (const ch of `${round?.id || "preview"}:${w.i}`) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  w.frame.contentWindow.postMessage({ studyloop: 1, type: "init", data: q.data || {}, state: review ? "review" : "answer", saved: a.value ?? null,
+    key, reveal: !!key, graded: review ? a.graded ?? null : null, correct: review && key !== null ? grade(q, a).correct : null,
+    seed, lang: LANG, code_lang: q.lang || "", theme: themeVars() }, "*");
+}
+function widgetFail(w, msg) {
+  clearTimeout(w.timer); widgets.delete(w);
+  const i = w.i;
+  w.el.innerHTML = `<p class="small"><span class="err">${esc(tr("This exercise couldn't load"))}: ${esc(msg)}</span></p>`
+    + (w.locked || !w.onAnswer ? "" : `<label class="f small" for="wf${i}" style="display:block;margin:.6rem 0 .3rem">${esc(tr("Describe your answer instead"))}</label>
+      <textarea class="field mono" id="wf${i}" rows="5"></textarea>`);
+  const ta = w.el.querySelector("textarea");
+  if (ta) { ta.onkeydown = tabKey; ta.oninput = () => w.onAnswer(i, { text: ta.value, fallback: true }); }
+}
+addEventListener("message", e => {
+  const m = e.data;
+  if (!m || m.studyloop !== 1) return;
+  const w = [...widgets].find(x => x.frame.contentWindow === e.source);
+  if (!w) return;
+  if (m.type === "ready") {
+    clearTimeout(w.timer);
+    if (!m.hasInit) return widgetFail(w, "the widget never calls studyloop.onInit");
+    w.ready = true; w.status.textContent = ""; widgetInit(w);
+  } else if (m.type === "height") w.frame.style.height = Math.min(Math.max(+m.height || 0, 32), 4000) + "px";
+  else if (m.type === "answer" && !w.locked && w.onAnswer) w.onAnswer(w.i, { value: m.value, summary: m.summary, complete: m.complete });
+  else if (m.type === "graded") { const done = w.pending.get(m.id); if (done) { w.pending.delete(m.id); done(m.result); } }
+  else if (m.type === "error") { if (!w.ready) widgetFail(w, m.message); else w.status.innerHTML = `<span class="err">${esc(tr("The exercise reported an error"))}: ${esc(m.message)}</span>`; }
+});
+// Before buildResults: let each widget with a key grade its answer (its own studyloop.grade, else the page compares JSON).
+async function gradeWidgets() {
+  await Promise.all([...widgets].filter(w => !w.locked && w.ready && hasKey(w.q) && answers[w.i]?.value != null).map(w => new Promise(done => {
+    const id = ++widgetSeq, a = answers[w.i];
+    const t = setTimeout(() => { w.pending.delete(id); done(); }, 2000);
+    w.pending.set(id, result => { clearTimeout(t); a.graded = result && typeof result === "object" ? result : null; done(); });
+    w.frame.contentWindow.postMessage({ studyloop: 1, type: "grade", id, value: a.value, key: w.q.answer }, "*");
+  })));
+}
+new MutationObserver(() => { const t = themeVars(); for (const w of widgets) if (w.ready) w.frame.contentWindow.postMessage({ studyloop: 1, type: "theme", theme: t }, "*"); })
+  .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
 // ---- state ----
 let view = "quiz";
@@ -1290,6 +1517,7 @@ function render() {
   if (view === "quiz") return round ? renderRound() : renderHome();
   if (view === "progress") return renderProgress();
   if (view === "notes") return renderNotes();
+  if (view === "chats") return renderChats();
   return renderBank();
 }
 
@@ -1423,12 +1651,14 @@ function renderRound() {
       progressNote();
     });
     app.querySelectorAll("textarea[data-q]").forEach(ta => { ta.oninput = () => { answers[+ta.dataset.q] = { text: ta.value }; progressNote(); }; ta.onkeydown = tabKey; });
+    mountWidgets(app, round.questions, false, (i, a) => { answers[i] = a; progressNote(); });
     $("#submit").onclick = submit;
     progressNote();
   } else {
     const c = $("#copy"); if (c) c.onclick = () => navigator.clipboard.writeText(pasteString()).then(() => toast("Copied"));
     const rt = $("#retry"); if (rt) rt.onclick = async () => { rt.disabled = true; await saveSubmitted(); rerender(); };
     app.querySelectorAll("[data-grade]").forEach(b => b.onclick = () => gradeOpen(+b.dataset.q, b.dataset.grade));
+    mountWidgets(app, round.questions, true, null);
     wireAsks(app);
     $("#again").onclick = async () => {
       if (round.source === "bank") {
@@ -1440,7 +1670,7 @@ function renderRound() {
   }
 }
 function progressNote() {
-  const done = round.questions.filter((q, i) => grade(q, answers[i]).has).length;
+  const done = round.questions.filter((q, i) => grade(q, answers[i]).has && answers[i]?.complete !== false).length;
   const p = $("#progress"); if (p) p.textContent = `${done} of ${answers.length} answered`;
 }
 function questionHTML(q, i, locked) {
@@ -1471,6 +1701,9 @@ function questionHTML(q, i, locked) {
       return `<div class="${cls}" role="radiogroup" aria-label="Statement ${j + 1}"><span class="n">${j + 1}</span><div class="body">${optionHTML(st, q.lang)}</div>
         <div class="tf">${opt(true, "True")}${opt(false, "False")}</div>${flag}</div>`;
     }).join("")}</div>`;
+  } else if (q.type === "custom") {
+    body = `<div class="widget" data-wq="${i}"><iframe sandbox="allow-scripts" title="${esc(q.kind || "Exercise")} for question ${i + 1}"></iframe>
+      <p class="meta small wstatus" aria-live="polite">Loading the exercise…</p></div>`;
   } else if (q.type === "numeric") {
     body = `<div class="numrow"><label class="sr-only" for="num${i}">Your answer</label><input class="field mono" id="num${i}" type="text" inputmode="decimal" autocomplete="off" data-num="${i}" value="${esc(a.text || "")}" ${locked ? "disabled" : ""} placeholder="Your answer">${q.unit ? `<span class="unit">${inline(q.unit)}</span>` : ""}<span class="small err" data-numhint="${i}"></span></div>`;
   } else {
@@ -1483,13 +1716,15 @@ function questionHTML(q, i, locked) {
       let extra = "";
       if (q.type === "kprim" && g.has) extra = ` · ${tr(`${g.right} of ${q.answer.length} right`)}` + (q.answer.length === 4 ? ` (Kprim: ${tr(g.right === 4 ? "full points" : g.right === 3 ? "half points" : "no points")})` : "");
       if (q.type === "numeric" && g.has && g.value === null) extra = " · " + tr("that isn't a number");
+      if (q.type === "custom" && g.has && g.of) extra = ` · ${tr(`${g.right} of ${g.of} right`)}`;
+      if (q.type === "custom" && g.feedback) extra += `<p>${inline(g.feedback)}</p>`;
       verdict = `<div class="verdict ${ok ? "ok" : "bad"}"><strong>${ok ? say("Correct", "Nice") : !g.has ? "Skipped" : say("Not quite", "Not this time")}</strong> · ${tr("answer")} ${inline(keyText(q))}${extra}${q.explanation ? md(q.explanation, q.lang) : ""}</div>`;
-    } else if (q.type === "open" && (q.model_answer || q.explanation)) {
+    } else if ((q.type === "open" || q.type === "custom") && (q.model_answer || q.explanation)) {
       verdict = `<div class="verdict open"><strong>Model answer</strong>${md(q.model_answer || "", q.lang)}${q.explanation ? md(q.explanation, q.lang) : ""}${gradeBox(q, i)}</div>`;
     }
   }
   return `<section class="block qcard ${locked ? "locked" : ""}" aria-label="Question ${i + 1}"><div class="qhead"><span class="qnum">Q${i + 1}</span>
-    ${q.area ? `<span class="chip">${esc(areaTitle(q.area))}</span>` : ""}${TYPE_CHIP[q.type] ? `<span class="chip chip--mint">${TYPE_CHIP[q.type]}</span>` : ""}
+    ${q.area ? `<span class="chip">${esc(areaTitle(q.area))}</span>` : ""}${q.type === "custom" ? `<span class="chip chip--mint">${esc(q.kind || "exercise")}</span>` : TYPE_CHIP[q.type] ? `<span class="chip chip--mint">${TYPE_CHIP[q.type]}</span>` : ""}
     ${locked && q.concept ? `<span class="chip chip--mint">${esc(q.concept)}</span>` : ""}</div>
     <div class="prompt">${md(q.prompt, q.lang)}</div>${q.code ? codeBlock(q.code, q.lang || "python") : ""}${body}${verdict}${locked ? questionFoot(q, i) : ""}</section>`;
 }
@@ -1507,14 +1742,14 @@ function gradeBox(q, i) {
   const sa = submitted?.answers?.[i];
   if (!sa || round.source !== "bank" || submitted.saveError || !q.model_answer || !(sa.text || "").trim()) return "";
   if (sa.recorded) {
-    const by = tr(sa.graded_by === "claude" ? "checked by Claude" : "your call");
+    const by = tr(sa.graded_by === "claude" ? `checked by ${whoName(sa.graded_model || "")}` : "your call");
     return `<div class="graded ${sa.correct ? "is-right" : "is-wrong"}"><strong>${sa.correct ? say("Right", "You had it") : say("Not quite", "Not this time")}</strong> · ${by}${sa.feedback ? `<p>${inline(sa.feedback)}</p>` : ""}</div>`;
   }
-  if (sa._busy) return `<div class="selfgrade" aria-live="polite"><span class="spin" aria-hidden="true"></span><span class="meta">Claude ${esc(modelName(currentModel()))} is reading your answer…</span></div>`;
-  return `<div class="selfgrade"><p class="meta">Compare your answer with the model answer${claudeCheck ? ", or let Claude check it" : ""}. Either way it goes into your concept tracker.</p>
+  if (sa._busy) return `<div class="selfgrade" aria-live="polite"><span class="spin" aria-hidden="true"></span><span class="meta">${esc(whoName(currentModel()))} is reading your answer…</span></div>`;
+  return `<div class="selfgrade"><p class="meta">${claudeCheck ? ai("Compare your answer with the model answer, or let {ai} check it. Either way it goes into your concept tracker.") : "Compare your answer with the model answer. Either way it goes into your concept tracker."}</p>
     <button class="btn btn--sm btn--mint" data-grade="right" data-q="${i}"><svg aria-hidden="true"><use href="#i-check"/></svg>I had it</button>
     <button class="btn btn--sm" data-grade="wrong" data-q="${i}"><svg aria-hidden="true"><use href="#i-x"/></svg>I missed it</button>
-    ${claudeCheck ? `<button class="btn btn--sm" data-grade="claude" data-q="${i}">Check with Claude</button>` : ""}
+    ${claudeCheck ? `<button class="btn btn--sm" data-grade="claude" data-q="${i}">${ai("Check with {ai}")}</button>` : ""}
     ${sa._err ? `<p class="small" style="flex-basis:100%"><span class="err">${esc(sa._err)}</span></p>` : ""}</div>`;
 }
 async function gradeOpen(i, how) {
@@ -1524,6 +1759,7 @@ async function gradeOpen(i, how) {
   try {
     const r = await api("/api/grade-open", { method: "POST", body: JSON.stringify({ round_id: round.id, n: sa.n, mode: how === "claude" ? "claude" : "self", correct: how === "right", model: currentModel() }) });
     Object.assign(sa, { correct: r.correct, recorded: true, graded_by: how === "claude" ? "claude" : "self", feedback: r.feedback || "" });
+    if (how === "claude") sa.graded_model = currentModel();
     submitted.tracked = r.tracked;
     await loadProgress();
   } catch (e) { sa._err = e.message; }
@@ -1545,6 +1781,8 @@ function buildResults() {
       if (q.type === "multi") return { ...base, choices: g.has ? g.choices : null, choice_letters: g.has ? g.short : null, choice_text: g.has ? g.text : null, answer: key, correct: g.correct };
       if (q.type === "kprim") return { ...base, tf: g.tf.map(x => x ?? null), choice_text: g.has ? g.text : null, right: g.right, answer: key, correct: g.correct };
       if (q.type === "numeric") return { ...base, text: a.text || "", value: g.value, choice_text: g.has ? g.text : null, answer: key, correct: g.correct };
+      if (q.type === "custom") return { ...base, widget: q.widget, value: g.has ? a.value : null, text: g.text, choice_text: g.has ? g.text : null,
+        answer: key, correct: g.correct, ...(g.of ? { right: g.right, of: g.of } : {}), ...(g.feedback ? { feedback: g.feedback } : {}) };
       return { ...base, text: a.text || "", correct: null };
     }),
   };
@@ -1560,8 +1798,10 @@ async function saveSubmitted() {
   await loadProgress();
 }
 async function submit() {
-  const missing = round.questions.findIndex((q, i) => q.type === "kprim" ? grade(q, answers[i]).tf.includes(undefined) : !grade(q, answers[i]).has);
+  const missing = round.questions.findIndex((q, i) => q.type === "kprim" ? grade(q, answers[i]).tf.includes(undefined)
+    : q.type === "custom" ? !grade(q, answers[i]).has || answers[i]?.complete === false : !grade(q, answers[i]).has);
   if (missing >= 0 && !confirm(`Q${missing + 1} is unanswered. Submit anyway?`)) return;
+  await gradeWidgets();
   submitted = buildResults();
   await saveSubmitted();
   render(); window.scrollTo(0, 0);
@@ -1586,7 +1826,7 @@ function resultsHTML() {
     const n = (submitted.trackedCount || 0) + submitted.answers.filter(a => a.type === "open" && a.recorded).length;
     note = n ? `<p>Saved to your StudyVault: ${n} answer${n === 1 ? "" : "s"} recorded and the Learning Dashboard recomputed.</p>`
       : `<p>Saved. Nothing is recorded in the concept files yet.</p>`;
-    if (!submitted.tracked) note += `<p>Open answers still need a grade: compare them with the model answer below${claudeCheck ? " or let Claude check them" : ""}.</p>`;
+    if (!submitted.tracked) note += `<p>${claudeCheck ? ai("Open answers still need a grade: compare them with the model answer below or let {ai} check them.") : "Open answers still need a grade: compare them with the model answer below."}</p>`;
   }
   return `<section class="block ${perfect ? "celebrate" : "hero"}" style="margin-bottom:calc(var(--gap) + 4px)"><div class="row" style="align-items:flex-end">
     ${scoreLine}<div class="grow"><p class="meta">${perfect ? say("Clean sweep.", "Nice work, every one right.") : !graded.length ? "answers submitted" : half ? tr(`points · ${right} right, ${half} Kprim with half points`) : "graded correct"}</p>${note}</div></div></section>`;
@@ -1610,7 +1850,7 @@ async function renderProgress() {
       <p class="big"><b>${wkTotal}</b><span>answered this week</span></p></div></section>
     <div class="two"><section class="block" aria-labelledby="areas-h">
       <div class="section-head"><h2 id="areas-h">By area</h2><p class="meta">from concepts/*.md</p></div>
-      ${P.areas.map(a => `<div class="prow"><div class="name">${esc(a.title)}<span class="meta">${a.attempts ? `${a.correct} ${LANG === "de" ? "von" : "of"} ${a.attempts} · ${a.rate}% · ${esc(levelWord(a.level))}` : tr("not tested yet")}${a.open ? ` · ${tr(`${a.open} open`)}` : ""}</span></div>
+      ${P.areas.map(a => `<div class="prow"><div class="name">${esc(a.title)}<span class="meta">${a.tested ? `${a.solved} ${LANG === "de" ? "von" : "of"} ${a.tested} ${LANG === "de" ? "Konzepten gelöst" : "concepts solved"} · ${a.rate}% · ${esc(levelWord(a.level))}` : tr("not tested yet")}${a.open ? ` · ${tr(`${a.open} open`)}` : ""}</span></div>
           <div class="bar ${a.rate === null ? "none" : ""}" role="img" aria-label="${a.rate === null ? "no data" : a.rate + " percent"}">${a.rate === null ? "" : `<i data-l="${lvl(a.rate)}" style="width: ${a.rate}%"></i>`}</div>
           <div class="acts">${a.bank ? `<button class="btn btn--sm" data-drill="${a.slug}">Drill</button>` : `<span class="chip" title="no bank questions">no bank</span>`}</div></div>`).join("")}
     </section><div class="stack">
@@ -1708,6 +1948,7 @@ function openEditor(idx) {
     else if (t === "multi") q.answer = Number.isInteger(q.answer) ? [q.answer] : Array.isArray(q.answer) && was === "multi" ? q.answer : [0];
     else if (t === "kprim") q.answer = q.statements.map(() => true);
     else if (t === "numeric") q.answer = null;
+    else if (t === "custom") { q.answer = null; q.data = q.data || {}; }
   };
   const draw = () => {
     ed.innerHTML = `<section class="block form">
@@ -1733,6 +1974,13 @@ function openEditor(idx) {
         <div class="grow" style="min-width:140px"><label class="f" for="f-num">Correct answer</label><input class="field mono" type="text" inputmode="decimal" id="f-num" value="${esc(typeof q.answer === "number" ? fmtNum(q.answer) : q._num || "")}"></div>
         <div class="grow" style="min-width:120px"><label class="f" for="f-tol">Tolerance (±, empty = exact)</label><input class="field mono" type="text" inputmode="decimal" id="f-tol" value="${esc(typeof q.tolerance === "number" ? fmtNum(q.tolerance) : "")}"></div>
         <div class="grow" style="min-width:100px"><label class="f" for="f-unit">Unit</label><input class="field" type="text" id="f-unit" value="${esc(q.unit || "")}" placeholder="e.g. CHF, %"></div></div>` : ""}
+      ${q.type === "custom" ? `<div id="f-custom"><div class="row" style="align-items:flex-start">
+        <div class="grow" style="min-width:160px"><label class="f" for="f-widget">Widget (question-bank/widgets/&lt;name&gt;.html)</label><input class="field mono" type="text" id="f-widget" list="f-widgets" value="${esc(q.widget || "")}" placeholder="e.g. parsons" autocomplete="off"><datalist id="f-widgets"></datalist></div>
+        <div class="grow" style="min-width:160px"><label class="f" for="f-kind">Label on the card</label><input class="field" type="text" id="f-kind" value="${esc(q.kind || "")}" placeholder="e.g. Order the code"></div></div>
+        <label class="f" for="f-data">Data for the widget (JSON object)</label><textarea class="field mono" id="f-data" rows="8">${esc(q._data ?? JSON.stringify(q.data || {}, null, 2))}</textarea>
+        <label class="f" for="f-cans">Answer key (JSON in the widget's format; empty = graded like an open answer)</label><textarea class="field mono" id="f-cans" rows="2">${esc(q._ans ?? (q.answer == null ? "" : JSON.stringify(q.answer)))}</textarea>
+        <label class="f" for="f-anstext">Answer, readable (shown after grading)</label><input class="field" type="text" id="f-anstext" value="${esc(q.answer_text || "")}">
+        <label class="f" for="f-cmodel">Model answer (when there is no key)</label><textarea class="field mono" id="f-cmodel" rows="3">${esc(q.model_answer || "")}</textarea></div>` : ""}
       ${q.type === "open" ? `<div id="f-open"><label class="f" for="f-model">Model answer</label><textarea class="field mono" id="f-model" rows="4">${esc(q.model_answer || "")}</textarea></div>` : ""}
       <label class="f" for="f-expl">Explanation (shown after grading, and used as the key point in error notes)</label><textarea class="field" id="f-expl" rows="3">${esc(q.explanation || "")}</textarea>
       <label class="f" for="f-src">Source</label><input class="field" type="text" id="f-src" value="${esc(q.source || "")}" placeholder="e.g. HS24 exam OA.3">
@@ -1741,6 +1989,7 @@ function openEditor(idx) {
       <p class="small" id="f-err" style="margin-top:.6rem"></p>
       <p class="f" style="font-weight:700;margin:1.2rem 0 .5rem">Preview</p><div id="preview"></div></section>`;
     $("#f-type").value = q.type; $("#f-lang").value = q.lang ?? "python"; $("#f-diff").value = q.difficulty || "medium";
+    if (q.type === "custom") { lastWidget = ""; fillWidgets(); }
     ed.querySelectorAll("textarea.mono").forEach(t => t.onkeydown = tabKey);
     ed.oninput = ed.onchange = () => { read(); preview(); };
     $("#f-type").onchange = () => { const t = $("#f-type").value; $("#f-type").value = q.type; read(); retype(t); draw(); };
@@ -1788,21 +2037,46 @@ function openEditor(idx) {
       q.answer = v ?? (q._num.trim() ? q._num : null); q.tolerance = tol ?? undefined; q.unit = $("#f-unit").value.trim();
     }
     if (q.type === "open") q.model_answer = $("#f-model").value;
+    if (q.type === "custom") {
+      q.widget = $("#f-widget").value.trim(); q.kind = $("#f-kind").value.trim(); q.answer_text = $("#f-anstext").value.trim();
+      q.model_answer = $("#f-cmodel").value;
+      q._data = $("#f-data").value; q._ans = $("#f-cans").value; q._jsonErr = "";
+      try { const d = q._data.trim() ? JSON.parse(q._data) : {}; if (d && typeof d === "object" && !Array.isArray(d)) q.data = d; else q._jsonErr = "Data must be a JSON object."; }
+      catch (e) { q._jsonErr = "Data isn't valid JSON: " + e.message; }
+      try { q.answer = q._ans.trim() ? JSON.parse(q._ans) : null; }
+      catch (e) { q._jsonErr = "The answer key isn't valid JSON: " + e.message; }
+    }
   };
   const clean = () => {
     const o = { ...q };
-    delete o._num;
+    delete o._num; delete o._data; delete o._ans; delete o._jsonErr;
     for (const k of Object.keys(o)) if (o[k] === "" || o[k] === undefined || o[k] === null) delete o[k];
     const own = { single: ["options", "answer", "options_code"], multi: ["options", "answer", "options_code"], kprim: ["statements", "answer"],
-      numeric: ["answer", "tolerance", "unit"], open: ["model_answer"] }[o.type] || [];
-    for (const k of ["options", "answer", "options_code", "statements", "tolerance", "unit", "model_answer"]) if (!own.includes(k)) delete o[k];
+      numeric: ["answer", "tolerance", "unit"], open: ["model_answer"], custom: ["widget", "kind", "data", "answer", "answer_text", "model_answer"] }[o.type] || [];
+    for (const k of ["options", "answer", "options_code", "statements", "tolerance", "unit", "model_answer", "widget", "kind", "data", "answer_text"]) if (!own.includes(k)) delete o[k];
     return o;
   };
+  let lastWidget = "", previewT;
   const preview = () => {
-    const saved = answers, r = round; answers = [{}]; round = { reveal: false, questions: [] };
-    $("#preview").innerHTML = questionHTML({ ...clean(), area: b.area }, 0, false);
-    answers = saved; round = r;
+    const pq = { ...clean(), area: b.area };
+    if (pq.type === "custom") {  // a widget reloads its frame: only when the widget or its data changed, and not on every key
+      $("#f-err").innerHTML = q._jsonErr ? `<span class="err">${esc(q._jsonErr)}</span>` : "";
+      const sig = JSON.stringify([pq.widget, pq.data, pq.prompt, pq.code, pq.kind]);
+      if (sig === lastWidget && $("#preview iframe")) return;
+      clearTimeout(previewT);
+      return previewT = setTimeout(() => { lastWidget = sig; drawPreview(pq); }, 400);
+    }
+    lastWidget = ""; drawPreview(pq);
   };
+  const drawPreview = pq => {
+    const saved = answers, r = round; answers = [{}]; round = { reveal: false, questions: [] };
+    $("#preview").innerHTML = questionHTML(pq, 0, false);
+    answers = saved; round = r;
+    if (pq.type === "custom" && pq.widget) mountWidgets($("#preview"), [pq], false, null);
+  };
+  let widgetNames = [];
+  const fillWidgets = () => { const dl = $("#f-widgets"); if (dl) dl.innerHTML = widgetNames.map(n => `<option value="${esc(n)}">`).join(""); };
+  api("/api/widgets").then(ns => { widgetNames = ns; fillWidgets(); }).catch(() => {});
   const suggestRef = async () => {
     read();
     let r = null; try { r = (await api("/api/note-ref", { method: "POST", body: JSON.stringify({ area: b.area, question: clean() }) })).note; } catch (_) {}
@@ -1813,6 +2087,7 @@ function openEditor(idx) {
   };
   const save = async () => {
     read();
+    if (q._jsonErr) { $("#f-err").innerHTML = `<span class="err">${esc(q._jsonErr)}</span>`; return; }
     const o = clean(), qs = [...b.questions];
     if (idx === null) qs.push(o); else qs[idx] = o;
     const nb = { ...b, questions: qs };
@@ -1821,6 +2096,86 @@ function openEditor(idx) {
     bankState.bank = nb; bankState.editing = idx === null ? qs.length - 1 : idx; toast("Saved"); renderBank();
   };
   draw();
+}
+
+// ---- chats: saved Ask threads and the Claude Code sessions started in the vault's folder ----
+let chatsState = { list: null, folder: "", open: null, filter: "" };  // open: "ask:<id>" or "code:<id>"
+const fmtWhen = iso => {
+  if (!iso) return "";
+  const d = new Date(iso), today = dayKey(new Date()) === dayKey(d);
+  return today ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+};
+const shellQuote = x => /^[\w@%+=:,./-]+$/.test(x) ? x : "'" + x.replace(/'/g, "'\\''") + "'";
+async function renderChats() {
+  const app = $("#app");
+  try { const r = await api("/api/chats"); chatsState.list = r.chats; chatsState.folder = r.folder; }
+  catch (e) { app.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  if (view !== "chats") return;
+  const want = new URLSearchParams(location.search).get("chat");
+  if (!chatsState.open && want) chatsState.open = want;
+  if (!chatsState.list.some(c => c.source + ":" + c.id === chatsState.open)) chatsState.open = chatsState.list[0] ? chatsState.list[0].source + ":" + chatsState.list[0].id : null;
+  app.innerHTML = `<div class="chats"><nav class="block clist" aria-label="Chats">
+      <label class="sr-only" for="cfilter">Filter chats</label><input class="field" id="cfilter" type="search" placeholder="Filter chats" value="${esc(chatsState.filter)}" autocomplete="off">
+      <div id="clist"></div></nav>
+    <section class="block" aria-label="Chat" id="cbody"></section></div>`;
+  $("#cfilter").oninput = e => { chatsState.filter = e.target.value; paintChatList(); };
+  $("#clist").onclick = e => {
+    const a = e.target.closest("a[data-chat]"); if (!a) return;
+    e.preventDefault(); chatsState.open = a.dataset.chat; paintChatList(); paintChat();
+  };
+  paintChatList(); paintChat();
+}
+function paintChatList() {
+  const f = chatsState.filter.trim().toLowerCase();
+  const ls = chatsState.list.filter(c => !f || c.title.toLowerCase().includes(f));
+  $("#clist").innerHTML = ls.length ? `<ul>${ls.map(c => { const id = c.source + ":" + c.id; return `<li><a href="#" data-chat="${esc(id)}" ${id === chatsState.open ? 'aria-current="page"' : ""}>
+      <span class="ct">${esc(c.title || "(untitled)")}</span>
+      <span class="cm"><span class="chip ${c.source === "code" ? "chip--code" : "chip--ask"}">${c.source === "code" ? "Claude Code" : "Ask"}</span><span>${esc(fmtWhen(c.updated))}</span><span>${c.messages} ${c.messages === 1 ? "message" : "messages"}</span></span></a></li>`; }).join("")}</ul>`
+    : `<p class="empty">${chatsState.list.length ? "No chat matches." : "No chats yet. Ask Claude about a question or a note, or run /studyloop in this folder."}</p>`;
+}
+async function paintChat() {
+  const body = $("#cbody"); if (!body) return;
+  const id = chatsState.open;
+  setURL(id ? { view: "chats", chat: id } : { view: "chats" });
+  if (!id) { body.innerHTML = `<p class="empty">Pick a chat on the left.</p>`; return; }
+  const [source, cid] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+  body.innerHTML = `<p class="meta"><span class="spin" aria-hidden="true"></span> Loading…</p>`;
+  let c; try { c = await api(`/api/chat?source=${source}&id=${encodeURIComponent(cid)}`); }
+  catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  if (chatsState.open !== id) return;
+  if (source === "ask") {
+    const k = "t:" + c.id, s = askState(k);
+    s.tid = c.id; s.open = true; s.loaded = true;
+    if (!s.busy) s.msgs = c.turns.map(m => ({ role: m.role, text: m.text, model: m.model }));
+    const note = c.context?.note, q = c.context?.question;
+    body.innerHTML = `<div class="chat-head"><h2>${esc(c.title || "Ask thread")}</h2>
+        ${note?.path ? `<a class="link-btn" href="#" id="chat-note">Open the note</a>` : ""}
+        <button type="button" class="btn btn--sm" id="chat-del">Delete</button></div>
+      ${q?.prompt ? `<p class="meta">About the question: ${esc(String(q.prompt).slice(0, 160))}${String(q.prompt).length > 160 ? "…" : ""}</p>` : ""}
+      <div class="ask" data-ask="${esc(k)}"></div>`;
+    paintAsk(body.querySelector("[data-ask]"));
+    if (note?.path) $("#chat-note").onclick = e => { e.preventDefault(); notesState.path = note.path; notesState.anchor = note.anchor || ""; setView("notes"); };
+    $("#chat-del").onclick = async () => {
+      if (!confirm("Delete this Ask thread? This can't be undone.")) return;
+      try { await api("/api/chat-delete", { method: "POST", body: JSON.stringify({ id: c.id }) }); } catch (e) { return toast(e.message); }
+      for (const [key, tid] of Object.entries(savedThreads)) if (tid === c.id) delete savedThreads[key];
+      Object.values(asks).forEach(s => { if (s.tid === c.id) { s.tid = null; s.msgs = []; } });
+      chatsState.open = null; toast("Deleted"); renderChats();
+    };
+    return;
+  }
+  const cmd = `cd ${shellQuote(c.cwd || chatsState.folder)} && claude --resume ${c.id}`;
+  body.innerHTML = `<div class="chat-head"><h2>${esc(c.title || "Claude Code session")}</h2>
+      <button type="button" class="btn btn--sm" id="chat-copy" title="${esc(cmd)}">Copy resume command</button></div>
+    <p class="meta">Claude Code session in ${esc(c.cwd || "")}. Read-only here; to continue it, paste the command into a terminal.</p>
+    <div class="transcript">${c.turns.map(t => t.role === "tools"
+      ? `<details class="tools"><summary>Used ${t.tools.length} ${t.tools.length === 1 ? "tool" : "tools"}</summary><ul>${t.tools.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`
+      : `<div class="msg msg--${t.role}"><p class="meta">${t.role === "user" ? "You" : c.source === "code" ? "Claude" : esc(whoName(t.model))}${t.at ? " · " + esc(fmtWhen(t.at)) : ""}</p>
+          <div class="prose">${t.role === "user" ? `<p>${esc(t.text).replace(/\n/g, "<br>")}</p>` : renderMD(t.text)}</div></div>`).join("")}</div>`;
+  $("#chat-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(cmd); toast("Copied: paste it into a terminal"); }
+    catch (_) { prompt("Copy this command:", cmd); }
+  };
 }
 
 function setURL(extra) { history.replaceState(null, "", "?" + new URLSearchParams({ vault, ...extra }).toString()); }
@@ -1854,26 +2209,41 @@ async function checkUpdate() {
   const vaults = await api("/api/vaults");
   claudeCheck = vaults.some(v => v.claude_check);
   defaultModel = vaults[0]?.default_model || "sonnet";
+  providers = vaults[0]?.providers || [];
   if (claudeCheck) {
-    const ms = vaults[0]?.models || ALIASES, m = $("#model");
-    const okId = x => typeof x === "string" && (ms.includes(x) || ALIASES.includes(x) || /^claude-[a-z0-9][a-z0-9.-]{0,60}(\[1m\])?$/.test(x));
-    let savedM = (window.STUDY_PREFS || {}).model || null;
+    // Two pickers: which provider (for people with more than one subscription), then its model.
+    // Each provider remembers its own model, so switching back and forth keeps both choices.
+    const m = $("#model"), pv = $("#provider"), one = $("#provider-one"), prefs = window.STUDY_PREFS || {};
+    const per = Object.assign({}, prefs.models || {});
+    let savedM = prefs.model || null;
     if (!savedM) try { savedM = localStorage.getItem("study-model"); } catch (_) {}
-    let cur = okId(savedM) ? savedM : defaultModel;
-    m.innerHTML = modelOptions(ms, cur); m.value = cur;
-    m.onchange = () => {
-      let id = m.value;
-      if (id === "__other") {
-        const typed = (prompt("Claude model ID, for example claude-opus-4-8 or claude-sonnet-4-6:", ms.includes(cur) ? "" : cur) || "").trim().toLowerCase();
-        if (!typed) { m.value = cur; return; }
-        if (!okId(typed)) { m.value = cur; return toast("That isn't a Claude model ID (they start with claude-)"); }
-        id = typed; m.innerHTML = modelOptions(ms, id);
-      }
-      cur = id; m.value = id;
+    let cur = usable(savedM) ? savedM : defaultModel;
+    const pick = pid => usable(per[pid]) && provOf(per[pid]) === pid ? per[pid] : providers.find(x => x.id === pid).models[0];
+    const show = () => { pv.value = provOf(cur); m.innerHTML = modelOptions(provOf(cur), cur); m.value = cur; };
+    const choose = id => {
+      cur = id; per[provOf(id)] = id; show();
       try { localStorage.setItem("study-model", id); } catch (_) {}
-      savePref({ model: id });
-      toast("Claude " + modelName(id) + " answers from now on");
+      savePref({ model: id, models: per });
+      paintAi();
+      toast(whoName(id) + " answers from now on");
     };
+    pv.innerHTML = providers.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+    pv.title = providers.map(x => `${x.name}: ${x.via}`).join("\n");
+    pv.hidden = providers.length < 2; one.hidden = providers.length > 1;
+    one.textContent = providers[0]?.name || "";
+    pv.onchange = () => choose(pick(pv.value));
+    m.onchange = () => {
+      const pid = provOf(cur);
+      if (m.value !== "__other") return choose(m.value);
+      const ex = pid === "claude" ? "claude-opus-4-8" : pid === "openai" ? "gpt-5" : pid === "gemini" ? "gemini-2.5-pro" : "llama3.2";
+      let typed = (prompt(`${PROV[pid]} model ID, for example ${ex}:`, "") || "").trim();
+      if (!typed) return show();
+      if (pid === "claude") typed = typed.toLowerCase();
+      else if (!typed.startsWith(pid + ":")) typed = pid + ":" + typed;
+      if (!okId(typed) || provOf(typed) !== pid) { show(); return toast(`That isn't a ${PROV[pid]} model ID`); }
+      choose(typed);
+    };
+    show(); paintAi();
     $("#modelpick").hidden = false;
   }
   let saved = null; try { saved = localStorage.getItem("study-vault"); } catch (_) {}
@@ -1891,11 +2261,14 @@ async function checkUpdate() {
     setLang(langOf(vault));
     round = null; bankState = { areas: [], slug: null, bank: null, editing: null };
     notesTree = null; noteCache.clear(); notesState = { path: null, anchor: "", filter: "" };
-    await Promise.all([loadNames(), loadProgress()]); setView(view);
+    for (const k in asks) delete asks[k];
+    chatsState = { list: null, folder: "", open: null, filter: "" };
+    await Promise.all([loadNames(), loadProgress(), loadSavedThreads()]); setView(view);
   };
   await Promise.all([loadNames(), loadProgress()]);
   const v = p.get("view");
-  if (v === "bank" || v === "progress") return setView(v);
+  loadSavedThreads();
+  if (v === "bank" || v === "progress" || v === "chats") return setView(v);
   if (v === "notes") { notesState.path = p.get("note"); notesState.anchor = p.get("h") || ""; view = "notes"; markTab("notes"); return renderNotes(); }
   if (p.get("round")) {
     try { return startRound(await api("/api/round?id=" + encodeURIComponent(p.get("round")))); }

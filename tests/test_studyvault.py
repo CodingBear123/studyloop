@@ -13,6 +13,8 @@ APP = Path(__file__).resolve().parent.parent / "skills" / "studyloop" / "app"
 sys.path.insert(0, str(APP))
 import studyvault as sv  # noqa: E402
 import server  # noqa: E402
+import chats as chats_mod  # noqa: E402
+import llm as llm_mod  # noqa: E402
 
 
 def make_vault(tmp):
@@ -73,6 +75,10 @@ class VaultTests(unittest.TestCase):
         self.assertEqual((rows[0]["name"], rows[0]["attempts"], rows[0]["correct"], rows[0]["status"]),
                          ("late binding", 2, 1, "solved"))
         self.assertIn("late binding", notes)
+        # the old miss no longer counts against the rate; attempts are still kept
+        st = self.v.stats()
+        self.assertEqual((st["total"], st["correct"], st["rate"]), (3, 2, 100))
+        self.assertIn("| Closures | 2 | 0 | 100% |", self.v.dashboard.read_text())
         self.assertEqual(self.v.check()[0], [])
 
     def test_wrong_again_replaces_note(self):
@@ -132,8 +138,40 @@ class VaultTests(unittest.TestCase):
         self.assertEqual(data["extra_folders"], ["00-Dashboard"])
         v = sv.Vault(old)
         self.assertEqual(v.check()[0], [])
-        self.assertEqual(v.stats()["rate"], 50)
+        st = v.stats()  # numbers are kept; the one concept was right last time
+        self.assertEqual((st["total"], st["correct"], st["rate"]), (2, 1, 100))
 
+
+    def test_custom_questions_and_widget_lint(self):
+        refs = APP.parent / "references" / "widgets"
+        for f in refs.glob("*.html"):  # the shipped examples are clean
+            self.assertEqual(sv.lint_widget(f.read_text()), ([], []), f.name)
+        ok = {"id": "c-9", "type": "custom", "concept": "order", "prompt": "Order it.", "widget": "parsons",
+              "kind": "Order the code", "data": {"items": ["a", "b"]}, "answer": [1, 0]}
+        self.assertEqual(sv.validate_question(ok, "q", need_answer=True), [])
+        self.assertEqual(sv.validate_question({**ok, "answer": None}, "q"), [])
+        self.assertTrue(sv.validate_question({**ok, "widget": "../evil"}, "q"))
+        self.assertTrue(sv.validate_question({**ok, "data": [1]}, "q"))
+        # the bank refuses a question whose widget file is missing, then takes it
+        with self.assertRaises(ValueError) as e:
+            self.v.put_bank("closures", {"questions": [ok]})
+        self.assertIn("not found", str(e.exception))
+        self.v.widget_dir.mkdir(parents=True, exist_ok=True)
+        (self.v.widget_dir / "parsons.html").write_text((refs / "parsons.html").read_text())
+        self.v.put_bank("closures", {"questions": [ok]})
+        self.assertEqual(self.v.check()[0], [])
+        # contract breaks are errors, style slips are warnings
+        base = "<script>studyloop.onInit(d => {}); studyloop.answer({});</script>"
+        for bad in ("fetch('/api/progress')", '<script src="x.js"></script>', "localStorage.x = 1",
+                    "parent.document.body", '<img src="https://evil.example/a.png">'):
+            self.assertTrue(sv.lint_widget(base + bad)[0], bad)
+        self.assertTrue(sv.lint_widget("<script>studyloop.answer({})</script>")[0])  # no onInit
+        self.assertTrue(sv.lint_widget(base + "x" * sv.WIDGET_MAX)[0])
+        errs, warns = sv.lint_widget(base + "<style>p{color:#ff0000}</style>")
+        self.assertEqual(errs, [])
+        self.assertTrue(warns)
+        (self.v.widget_dir / "parsons.html").write_text(base + "fetch('x')")
+        self.assertTrue(any("parsons" in e for e in self.v.check()[0]))
 
     def test_updating_the_last_row_keeps_the_table_apart(self):
         t = sv.concept_template("Area")
@@ -307,7 +345,36 @@ class ServerTests(unittest.TestCase):
         finally:
             server.ask_claude = real
         self.assertEqual((r["correct"], r["feedback"]), (True, "Yes."))
+        self.assertEqual(sv.load_json(self.app.v.bank_dir / "results" / f"{rid2}.json")["answers"][0]["graded_model"],
+                         server.pick_model(None))
         self.assertEqual(self.app.v.concepts("closures")[0][0]["status"], "solved")
+
+    def test_custom_answers_track_or_wait_for_grading(self):
+        v = self.app.v
+        v.widget_dir.mkdir(parents=True, exist_ok=True)
+        (v.widget_dir / "parsons.html").write_text(
+            (APP.parent / "references" / "widgets" / "parsons.html").read_text())
+        v.put_bank("closures", {"questions": [
+            {"id": "c-3", "type": "custom", "concept": "order", "prompt": "Order it.", "widget": "parsons",
+             "data": {"items": ["a", "b"]}, "answer": [1, 0]},
+            {"id": "c-4", "type": "custom", "concept": "layers", "prompt": "Arrange.", "widget": "parsons",
+             "data": {"items": ["x", "y"]}, "model_answer": "y on top of x"}]})
+        rid = "bank-20261124-000003"
+        self.app.save_results({"round_id": rid, "source": "bank", "answers": [
+            {"n": 1, "id": "c-3", "area": "closures", "concept": "order", "type": "custom", "widget": "parsons",
+             "value": [0, 1], "choice_text": "a, b", "text": "a, b", "answer": [1, 0], "correct": False},
+            {"n": 2, "id": "c-4", "area": "closures", "concept": "layers", "type": "custom", "widget": "parsons",
+             "value": [1, 0], "choice_text": "y, x", "text": "y, x", "correct": None}]})
+        res = sv.load_json(v.bank_dir / "results" / f"{rid}.json")
+        self.assertFalse(res["tracked"])  # the keyless one still waits
+        self.assertTrue(res["answers"][0]["recorded"])
+        with self.assertRaises(ValueError):  # a widget-graded answer can't be regraded
+            self.app.grade_open({"round_id": rid, "n": 1, "mode": "self", "correct": True})
+        r = self.app.grade_open({"round_id": rid, "n": 2, "mode": "self", "correct": True})
+        self.assertEqual((r["correct"], r["tracked"]), (True, True))
+        rows = {r["name"]: r["status"] for r in v.concepts("closures")[0]}
+        self.assertEqual((rows["order"], rows["layers"]), ("open", "solved"))
+        self.assertEqual(v.check()[0], [])
 
     def test_notes_tree_read_and_question_refs(self):
         folder = self.app.v.path / "01-Closures"
@@ -336,18 +403,23 @@ class ServerTests(unittest.TestCase):
     def test_ask_passes_question_and_note(self):
         (self.app.v.path / "01-Closures" / "Cells.md").write_text("# Cells\n## Boxes\ncells are boxes\n")
         seen = {}
-        real = server.run_claude
-        server.run_claude = lambda prompt, model=None, schema=None, timeout=0: seen.update(p=prompt, m=model) or "An answer."
+        real = server.run_llm
+        server.run_llm = lambda prompt, model=None, schema=None, timeout=0: seen.update(p=prompt, m=model) or "An answer."
         try:
-            r = self.app.ask({"message": "why?", "model": "opus", "question": {"area": "closures", "id": "c-1"},
-                              "student": "B", "note": {"path": "01-Closures/Cells.md", "anchor": "boxes"},
-                              "history": [{"role": "user", "text": "first"}, {"role": "claude", "text": "reply"}]})
+            first = self.app.ask({"message": "first", "model": "opus", "key": "r:bank-1:0",
+                                  "question": {"area": "closures", "id": "c-1"},
+                                  "student": "B", "note": {"path": "01-Closures/Cells.md", "anchor": "boxes"}})
+            # a follow-up names only the thread: question, note and turns come from the saved thread
+            r = self.app.ask({"message": "why?", "model": "opus", "thread_id": first["thread_id"]})
         finally:
-            server.run_claude = real
-        self.assertEqual(r, {"answer": "An answer.", "model": "opus"})
-        for part in ("because", "CORRECT OPTION: C", "cells are boxes", "Student: first", "Tutor: reply", "why?"):
+            server.run_llm = real
+        self.assertEqual(r, {"answer": "An answer.", "model": "opus", "thread_id": first["thread_id"]})
+        for part in ("because", "CORRECT OPTION: C", "cells are boxes", "Student: first", "Tutor: An answer.", "why?"):
             self.assertIn(part, seen["p"])
-        self.assertEqual(server.pick_model("gpt"), server.CLAUDE_MODEL)
+        saved = self.app.chat("ask", first["thread_id"])
+        self.assertEqual((saved["key"], saved["title"], len(saved["turns"])), ("r:bank-1:0", "first", 4))
+        self.assertEqual(self.app.v.check()[1], [])
+        self.assertEqual(server.pick_model("gpt"), llm_mod.default_model())
         with self.assertRaises(ValueError):
             self.app.ask({"message": "  "})
 
@@ -360,19 +432,72 @@ class ServerTests(unittest.TestCase):
         self.assertIn("def save(writer, thing)", defs[0][1])  # the function, not the method; no print/len/append
         self.assertEqual(self.app.notes.definitions("def save(w, t): ...\nsave(w, 1)"), [])  # defined in the question
         seen = {}
-        real = server.run_claude
-        server.run_claude = lambda prompt, model=None, schema=None, timeout=0: seen.update(p=prompt) or "ok"
+        real = server.run_llm
+        server.run_llm = lambda prompt, model=None, schema=None, timeout=0: seen.update(p=prompt) or "ok"
         try:
             self.app.ask({"message": "what does save(writer, x) do?"})
         finally:
-            server.run_claude = real
+            server.run_llm = real
         self.assertIn("CODE FROM THE COURSE NOTES (Saver)", seen["p"])
+
+    def test_chats_lists_ask_threads_and_claude_code_sessions(self):
+        course = self.app.v.path.parent
+        projects = Path(self.tmp.name) / "projects"
+        sid, other = "0b5e6c2a-1111-4222-8333-444455556666", "9f000000-1111-4222-8333-444455556666"
+
+        def session(folder, sid, cwd, lines):
+            d = projects / chats_mod.encode_dir(folder)
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{sid}.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+
+        user = lambda text, cwd: {"type": "user", "cwd": cwd, "timestamp": "2026-12-01T10:00:00Z",
+                                  "message": {"role": "user", "content": text}}
+        session(course, sid, str(course / "StudyVault"), [
+            {"type": "queue-operation", "content": "x"},
+            user("<command-message>studyloop</command-message>\n<command-name>/studyloop</command-name>\n"
+                 "<command-args>quiz me</command-args>", str(course / "StudyVault")),
+            user("<system-reminder>internal</system-reminder>", str(course)),
+            {"type": "assistant", "timestamp": "2026-12-01T10:00:05Z", "message": {"content": [
+                {"type": "thinking", "thinking": "secret"},
+                {"type": "tool_use", "name": "Bash", "input": {"description": "List areas"}},
+                {"type": "text", "text": "Round 1 is ready."}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "content": "lots"}]}},
+            {"type": "custom-title", "customTitle": "Closures drill"}])
+        # same encoded prefix, different folder (Course-Old): not this vault's
+        session(Path(str(course) + "-Old"), other, str(course) + "-Old", [user("hi", str(course) + "-Old")])
+        os.environ["STUDY_CLAUDE_PROJECTS"] = str(projects)
+        real = server.run_llm
+        server.run_llm = lambda *a, **k: "ok"
+        try:
+            self.app.ask({"message": "what is a cell?", "key": "n:01-Closures/Closures.md",
+                          "note": {"path": "01-Closures/Closures.md"}})
+            listed = self.app.chats()["chats"]
+            self.assertEqual(sorted(c["source"] for c in listed), ["ask", "code"])
+            code = next(c for c in listed if c["source"] == "code")
+            self.assertEqual((code["id"], code["title"], code["messages"]), (sid, "Closures drill", 2))
+            chat = self.app.chat("code", sid)
+            self.assertEqual([t["role"] for t in chat["turns"]], ["user", "tools", "claude"])
+            self.assertEqual(chat["turns"][0]["text"], "/studyloop quiz me")
+            self.assertEqual(chat["turns"][1]["tools"], ["Bash: List areas"])
+            self.assertNotIn("secret", json.dumps(chat))
+            for bad in (other, "../../etc/passwd", "nope"):
+                with self.assertRaises(ValueError):
+                    self.app.chat("code", bad)
+            ask = next(c for c in listed if c["source"] == "ask")
+            self.assertEqual(ask["about"], "01-Closures/Closures.md")
+            with self.assertRaises(ValueError):
+                self.app.chat("ask", "../studyvault")
+            self.app.asks.delete(ask["id"])
+            self.assertEqual([c["source"] for c in self.app.chats()["chats"]], ["code"])
+        finally:
+            server.run_llm = real
+            del os.environ["STUDY_CLAUDE_PROJECTS"]
 
     def test_model_ids_and_saved_prefs(self):
         for ok in ("opus", "fable", "claude-opus-4-8", "claude-sonnet-4-6[1m]", "claude-haiku-5-5"):
             self.assertEqual(server.pick_model(ok), ok)
         for bad in ("gpt-5", "--tools", "claude-", "claude-opus 4", "", None, 3):
-            self.assertEqual(server.pick_model(bad), server.CLAUDE_MODEL)
+            self.assertEqual(server.pick_model(bad), llm_mod.default_model())
         real = server.PREFS_FILE
         with tempfile.TemporaryDirectory() as tmp:
             server.PREFS_FILE = Path(tmp) / "sub" / "prefs.json"
@@ -381,6 +506,22 @@ class ServerTests(unittest.TestCase):
                 server.write_prefs({"theme": "dark"})
                 self.assertEqual(server.write_prefs({"model": "claude-opus-4-8", "theme": "neon", "x": 1}),
                                  {"theme": "dark", "model": "claude-opus-4-8"})
+                # each provider remembers its model; a model under the wrong provider is dropped
+                per = server.write_prefs({"models": {"claude": "opus", "openai": "openai:gpt-5", "gemini": "openai",
+                                                     "ollama": "ollama:qwen3:8b", "x": "sonnet"}})["models"]
+                self.assertEqual(per, {"claude": "opus", "openai": "openai:gpt-5", "ollama": "ollama:qwen3:8b"})
+                server.write_prefs({"models": None})  # ignored, the saved ones stay
+                self.assertIn("models", server.read_prefs())
+                import threading  # saves at the same moment never leave a broken file behind
+                ts = [threading.Thread(target=server.write_prefs, args=({"model": m, "models": {"claude": m}},))
+                      for m in ("opus", "claude-opus-4-8", "haiku", "sonnet") * 5]
+                for t in ts:
+                    t.start()
+                for t in ts:
+                    t.join()
+                self.assertIn(json.loads(server.PREFS_FILE.read_text())["model"],
+                              ("opus", "claude-opus-4-8", "haiku", "sonnet"))
+                server.PREFS_FILE.write_text(json.dumps({"theme": "dark", "model": "claude-opus-4-8"}))
                 html = server.index_html()
                 self.assertIn('window.STUDY_PREFS = {"theme": "dark", "model": "claude-opus-4-8"};', html)
                 self.assertLess(html.index("STUDY_PREFS"), html.index("applyTheme"))
@@ -542,11 +683,138 @@ class HTTPSecurityTests(unittest.TestCase):
         self.assertEqual(self.req("POST", "/api/note-ref", "[1, 2]")[0], 400)
         self.assertEqual(self.req("POST", "/api/note-ref", "not json")[0], 400)
         self.assertEqual(self.req("PUT", "/api/tasks", '{"tasks": [1]}')[0], 500)  # answered, not dropped
+    def test_widgets_and_fonts(self):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("GET", "/fonts/instrument-sans-latin.woff2")
+        r = c.getresponse()
+        r.read()
+        self.assertEqual((r.status, r.getheader("Access-Control-Allow-Origin")), (200, "*"))  # sandboxed widgets
+        c.close()
+        self.assertEqual(json.loads(self.req("GET", "/api/widgets?vault=Course")[1]), [])
+        self.assertEqual(self.req("GET", "/api/widget?vault=Course&name=nope")[0], 404)
+        self.assertNotEqual(self.req("GET", "/api/widget?vault=Course&name=../server")[0], 200)
+        d = Path(self.tmp.name) / "Course/StudyVault/question-bank/widgets"
+        d.mkdir()
+        (d / "demo.html").write_text("<p>hi</p>")
+        self.assertEqual(json.loads(self.req("GET", "/api/widget?vault=Course&name=demo")[1]),
+                         {"name": "demo", "source": "<p>hi</p>"})
+
     def test_update_and_restart_need_the_page(self):
         evil = {"Origin": "https://evil.example"}
         self.assertEqual(self.req("POST", "/api/update", "{}", evil)[0], 403)
         self.assertEqual(self.req("POST", "/api/restart", "{}", {"Content-Type": "text/plain"})[0], 403)
         self.assertEqual(self.req("GET", "/api/update", headers={"Host": "evil.example"})[0], 403)
+
+
+
+class LLMTests(unittest.TestCase):
+    """The other providers, with fake CLIs and a fake Ollama: nothing leaves this machine."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = {k: getattr(llm_mod, k) for k in ("CLAUDE", "CODEX", "GEMINI", "OLLAMA_URL", "DEFAULT")}
+        llm_mod._ollama.update(at=0.0, models=[])
+        llm_mod.OLLAMA_URL = "http://127.0.0.1:9"  # nothing listens there
+
+    def tearDown(self):
+        for k, val in self.saved.items():
+            setattr(llm_mod, k, val)
+        llm_mod._ollama.update(at=0.0, models=[])
+        self.tmp.cleanup()
+
+    def fake(self, name, body):
+        f = Path(self.tmp.name) / name
+        f.write_text(f"#!{sys.executable}\nimport json, sys\nargs = sys.argv[1:]\n{body}\n")
+        f.chmod(0o755)
+        return str(f)
+
+    def test_model_ids(self):
+        for ok, prov in (("sonnet", "claude"), ("claude-opus-4-8", "claude"), ("openai", "openai"),
+                         ("openai:gpt-5", "openai"), ("gemini", "gemini"), ("gemini:gemini-2.5-pro", "gemini"),
+                         ("ollama:qwen3:8b", "ollama"), ("ollama:hf.co/org/model", "ollama")):
+            self.assertEqual(llm_mod.provider(ok), prov, ok)
+        for bad in ("ollama", "openai:--model", "openai: x", "codex", "gpt-5", "openai:", "", None):
+            self.assertIsNone(llm_mod.provider(bad), bad)
+        llm_mod.CLAUDE, llm_mod.GEMINI, llm_mod.CODEX = None, None, "/bin/codex"
+        llm_mod.DEFAULT = "sonnet"  # Claude Code isn't installed: the first provider that is takes over
+        self.assertEqual(llm_mod.default_model(), "openai")
+        self.assertEqual([p["id"] for p in llm_mod.providers()], ["openai"])
+
+    def test_codex_and_gemini_calls(self):
+        llm_mod.CODEX = self.fake("codex", """
+out = args[args.index("--output-last-message") + 1]
+json.dump(args, open(out + ".args", "w"))
+open(out, "w").write('Sure:\\n```json\\n{"correct": true, "feedback": "ok", "confusion": "", "key_point": "k"}\\n```')
+""")
+        v = llm_mod.run("You grade this.", "openai:gpt-5", server.GRADE_SCHEMA)
+        self.assertEqual((v["correct"], v["key_point"]), (True, "k"))
+        llm_mod.GEMINI = self.fake("gemini", """
+if "--model" in args and args[args.index("--model") + 1] == "broken":
+    sys.stderr.write("Please set an Auth method\\n"); sys.exit(1)
+print(json.dumps({"response": "Gemini says hi to " + args[args.index("-p") + 1][:3]}))
+""")
+        self.assertEqual(llm_mod.run("You there?", "gemini"), "Gemini says hi to You")
+        with self.assertRaises(ValueError) as e:
+            llm_mod.run("x", "gemini:broken")
+        self.assertIn("Please set an Auth method", str(e.exception))
+        llm_mod.GEMINI = None
+        with self.assertRaises(ValueError) as e:
+            llm_mod.run("x", "gemini")
+        self.assertIn("gemini command", str(e.exception))
+
+    def test_codex_runs_read_only_with_the_model(self):
+        llm_mod.CODEX = self.fake("codex", """
+out = args[args.index("--output-last-message") + 1]
+open(out, "w").write(json.dumps(args))
+""")
+        args = json.loads(llm_mod.run("Hello", "openai:gpt-5"))
+        self.assertEqual(args[0], "exec")
+        self.assertIn("read-only", args)
+        self.assertEqual(args[args.index("--model") + 1], "gpt-5")
+        self.assertEqual(args[-1], "Hello")
+        self.assertNotIn("--model", json.loads(llm_mod.run("Hello", "openai")))  # Codex picks its default
+
+    def test_ollama(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        seen = {}
+
+        class Fake(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def reply(self, d):
+                b = json.dumps(d).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def do_GET(self):
+                self.reply({"models": [{"name": "llama3.2:latest"}, {"name": "qwen3:8b"}]})
+
+            def do_POST(self):
+                seen.update(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.reply({"message": {"content": '{"correct": false, "feedback": "f", "confusion": "c", "key_point": "k"}'}})
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            llm_mod.OLLAMA_URL = f"http://127.0.0.1:{srv.server_address[1]}"
+            self.assertEqual(llm_mod.ollama_models(), ["ollama:llama3.2", "ollama:qwen3:8b"])
+            v = llm_mod.run("Grade it.", "ollama:qwen3:8b", server.GRADE_SCHEMA)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual((v["correct"], seen["model"], seen["stream"]), (False, "qwen3:8b", False))
+        self.assertEqual(seen["format"], server.GRADE_SCHEMA)
+        llm_mod._ollama.update(at=0.0, models=[])
+        llm_mod.OLLAMA_URL = "http://127.0.0.1:9"
+        self.assertEqual(llm_mod.ollama_models(), [])  # not running: not offered
+        with self.assertRaises(ValueError) as e:
+            llm_mod.run("x", "ollama:llama3.2")
+        self.assertIn("Ollama", str(e.exception))
 
 
 class UpdaterTests(unittest.TestCase):

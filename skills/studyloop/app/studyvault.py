@@ -44,7 +44,8 @@ SEP_RE = re.compile(r"^\|[-:| ]+\|\s*$")
 NOTE_RE = re.compile(r"^\*\*(.+?)\*\*\s*\n((?:- .*\n?)+)", re.M)
 WIKI_RE = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 PRACTICE_GLOBS = ("*Practice*", "*practice*", "*Praxis*", "*bung*", "*Kprim*")
-TYPES = ("single", "multi", "kprim", "numeric", "open")
+TYPES = ("single", "multi", "kprim", "numeric", "open", "custom")
+WIDGET_MAX = 100_000  # bytes per widget file
 
 # Structure words per vault language ("language" in studyvault.json). Parsing accepts all of them.
 LABELS = {
@@ -53,9 +54,9 @@ LABELS = {
            "placeholder": "(added as concepts are missed)",
            "dash_intro": "concept tracking, built from `concepts/*.md` by Studyloop. "
                          "Don't edit the numbers here: run `studyvault.py recompute`.",
-           "by_area": "Proficiency by Area", "cols": ("Area", "Correct", "Wrong", "Rate", "Level", "Details"),
+           "by_area": "Proficiency by Area", "cols": ("Area", "Solved", "Open", "Rate", "Level", "Details"),
            "excluded": "not on the exam", "stats": "Stats",
-           "stat_names": ("Total Questions", "Cumulative Rate", "Unresolved Concepts", "Resolved Concepts",
+           "stat_names": ("Total Questions", "Solved Share", "Unresolved Concepts", "Resolved Concepts",
                           "Weakest Area", "Strongest Area"),
            "levels": ("Weak", "Fair", "Good", "Mastered", "Unmeasured")},
     "de": {"tracker": "Konzept-Tracker", "head": ("Konzept", "Versuche", "Richtig", "Zuletzt getestet", "Status"),
@@ -63,9 +64,9 @@ LABELS = {
            "placeholder": "(wird bei Fehlern ergänzt)",
            "dash_intro": "Konzept-Tracking, erzeugt aus `concepts/*.md` von Studyloop. "
                          "Zahlen nicht von Hand ändern: `studyvault.py recompute` ausführen.",
-           "by_area": "Stand pro Bereich", "cols": ("Bereich", "Richtig", "Falsch", "Quote", "Stufe", "Details"),
+           "by_area": "Stand pro Bereich", "cols": ("Bereich", "Gelöst", "Offen", "Quote", "Stufe", "Details"),
            "excluded": "nicht prüfungsrelevant", "stats": "Statistik",
-           "stat_names": ("Fragen total", "Kumulierte Quote", "Offene Konzepte", "Gelöste Konzepte",
+           "stat_names": ("Fragen total", "Anteil gelöst", "Offene Konzepte", "Gelöste Konzepte",
                           "Schwächster Bereich", "Stärkster Bereich"),
            "levels": ("Schwach", "Mittel", "Gut", "Sicher", "Ungemessen")},
 }
@@ -171,6 +172,12 @@ def restatus(text, lang="en"):
                       + m[0][m.end(5) - m.start():], text)
 
 
+def share(solved, still_open):
+    """Percent of tested concepts that were right on their last attempt (None if nothing is tested)."""
+    n = solved + still_open
+    return int(100 * solved / n + 0.5) if n else None
+
+
 def pct(rate):
     return f"{rate}%" if rate is not None else "-"
 
@@ -229,7 +236,7 @@ def validate_question(q, where="", need_answer=False):
     is_int = lambda x: isinstance(x, int) and not isinstance(x, bool)
     is_num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
     t, ans = q.get("type"), q.get("answer")
-    if ans is None and need_answer and t in TYPES and t != "open":
+    if ans is None and need_answer and t in TYPES and t not in ("open", "custom"):
         errs.append(f"{qid}: bank questions need an answer")
     if t in ("single", "multi"):
         opts = q.get("options")
@@ -259,9 +266,56 @@ def validate_question(q, where="", need_answer=False):
             errs.append(f"{qid}: tolerance must be a number >= 0")
         if q.get("unit") is not None and not isinstance(q.get("unit"), str):
             errs.append(f"{qid}: unit must be text")
+    if t == "custom":
+        if not isinstance(q.get("widget"), str) or not SLUG_RE.match(q["widget"]):
+            errs.append(f"{qid}: custom needs \"widget\": the name of a file in question-bank/widgets/ "
+                        "(lowercase letters, digits, dashes; without .html)")
+        if "data" in q and not isinstance(q["data"], dict):
+            errs.append(f"{qid}: data must be a JSON object (whatever the widget reads)")
+        for k in ("kind", "answer_text"):
+            if q.get(k) is not None and not isinstance(q[k], str):
+                errs.append(f"{qid}: {k} must be text")
     if q.get("difficulty") not in (None, "easy", "medium", "hard"):
         errs.append(f"{qid}: difficulty must be easy, medium or hard")
     return errs
+
+
+# ---------- custom widgets ----------
+
+# What a widget may not do. The page's sandbox and CSP block all of it anyway; the lint says so before the
+# student sees a broken card. SVG's namespace URL is the one external URL a widget legitimately needs.
+WIDGET_FORBIDDEN = [
+    (r"<script\b[^>]*\bsrc\s*=", "loads a script file (<script src>): put all code inline"),
+    (r"<link\b", "uses <link>: put styles in an inline <style>"),
+    (r"<iframe\b|<object\b|<embed\b", "embeds another page"),
+    (r"\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon",
+     "uses the network: everything the widget needs comes in through data"),
+    (r"\bimport\s*\(|^\s*import\s", "imports a module: no libraries, write plain JavaScript"),
+    (r"localStorage|sessionStorage|indexedDB|document\.cookie",
+     "uses browser storage, which the sandbox blocks: the page keeps the answer"),
+    (r"\b(?:window\.)?(?:parent|top|opener)\s*\.(?!postMessage)", "reaches into the page: use the studyloop helper"),
+    (r"https?://(?!www\.w3\.org/)", "links to an external URL"),
+]
+
+
+def lint_widget(text):
+    """(errors, warnings) for one widget file: the contract in references/custom-widgets.md."""
+    errs, warns = [], []
+    if len(text.encode("utf-8")) > WIDGET_MAX:
+        errs.append(f"larger than {WIDGET_MAX // 1000} KB")
+    for pat, why in WIDGET_FORBIDDEN:
+        if re.search(pat, text, re.M | re.I):
+            errs.append(why)
+    for need in ("studyloop.onInit", "studyloop.answer"):
+        if need not in text:
+            errs.append(f"never calls {need} (see the template in references/custom-widgets.md)")
+    if re.search(r"[:(,]\s*#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(\s*\d", text):
+        warns.append("hard-coded colours: use the theme variables (var(--ink), var(--ok), ...) so it follows light and dark")
+    if not re.search(r"keydown|keyup|<button\b|<select\b|<input\b", text):
+        warns.append("no keyboard path found: every action must work from the keyboard")
+    if re.search(r"\bpostMessage\s*\(", text):
+        warns.append("calls postMessage itself: use studyloop.answer and studyloop.onInit instead")
+    return errs, warns
 
 
 # ---------- concept files ----------
@@ -412,6 +466,7 @@ class Vault:
     def __init__(self, path):
         self.path = resolve_vault(path)
         self.bank_dir = self.path / "question-bank"
+        self.widget_dir = self.bank_dir / "widgets"
         self.concepts_dir = self.path / "concepts"
         self.dashboard = self.path / DASHBOARD
         self.manifest_path = self.path / MANIFEST
@@ -570,19 +625,21 @@ class Vault:
             rows, notes = self.concepts(a["slug"])
             att = sum(r["attempts"] for r in rows)
             cor = sum(r["correct"] for r in rows)
-            rate = int(100 * cor / att + 0.5) if att else None
+            n_open = sum(r["status"] == "open" for r in rows)
+            n_solved = sum(r["status"] == "solved" for r in rows)
+            rate = share(n_solved, n_open)
             if rate is not None and a["slug"] not in excluded:
                 rates[a["title"]] = rate
             T, C = T + att, C + cor
-            unres += sum(r["status"] == "open" for r in rows)
-            res += sum(r["status"] == "solved" for r in rows)
+            unres += n_open
+            res += n_solved
             untested += sum(r["status"] == "untested" for r in rows)
             areas.append({"slug": a["slug"], "title": a["title"], "excluded": bool(a.get("excluded")),
-                          "attempts": att, "correct": cor, "rate": rate, "level": badge(rate, lang),
+                          "attempts": att, "correct": cor, "solved": n_solved, "tested": n_solved + n_open, "rate": rate, "level": badge(rate, lang),
                           "concepts": len(rows), "untested": [r["name"] for r in rows if r["status"] == "untested"],
                           "open": [dict(r, note=notes.get(r["name"].lower(), ""))
                                    for r in rows if r["status"] == "open"]})
-        tr = int(100 * C / T + 0.5) if T else None
+        tr = share(res, unres)
         # min/max keep the first of equal rates, in manifest order
         weak = min(rates, key=rates.get) if rates else "-"
         strong = max(rates, key=rates.get) if rates else "-"
@@ -602,10 +659,10 @@ class Vault:
                  "| " + " | ".join(cols) + " |", "|" + "|".join("-" * (len(c) + 2) for c in cols) + "|"]
         for a in st["areas"]:
             name = a["title"] + (f" ({L['excluded']})" if a["excluded"] else "")
-            lines.append(f"| {name} | {a['correct']} | {a['attempts'] - a['correct']} | {pct(a['rate'])} | "
+            lines.append(f"| {name} | {a['solved']} | {len(a['open'])} | {pct(a['rate'])} | "
                          f"{a['level']} | [[concepts/{a['slug']}]] |")
         n = L["stat_names"]
-        lines += [f"| **Total** | **{st['correct']}** | **{st['total'] - st['correct']}** | **{pct(st['rate'])}** | "
+        lines += [f"| **Total** | **{st['resolved']}** | **{st['unresolved']}** | **{pct(st['rate'])}** | "
                   f"{st['level']} | |", "", legend, "", "---", "", f"## {L['stats']}", "",
                   f"- **{n[0]}**: {st['total']}",
                   f"- **{n[1]}**: {pct(st['rate'])}",
@@ -647,6 +704,7 @@ class Vault:
             if not isinstance(q.get("id"), str) or not ID_RE.match(q["id"]):
                 errs.append(f"question {i}: id must be letters, digits, - or _")
             errs += validate_question(q, f"question {i}", need_answer=True)
+            errs += self.widget_errors(q, f"question {i}")
         ids = [q.get("id") for q in qs]
         if len(ids) != len(set(ids)):
             errs.append("duplicate question ids")
@@ -680,7 +738,22 @@ class Vault:
             if "answer" in q and data.get("source", "claude") == "claude":
                 errs.append(f"{where}: remove 'answer' from Claude-written questions (the page would leak it)")
             errs += validate_question(q, where)
+            errs += self.widget_errors(q, where)
         return errs
+
+    def widget_path(self, name):
+        if not isinstance(name, str) or not SLUG_RE.match(name):
+            raise ValueError(f"bad widget name {name!r}")
+        return self.widget_dir / f"{name}.html"
+
+    def widget_errors(self, q, where):
+        """A custom question's widget must exist and pass the lint."""
+        if q.get("type") != "custom" or not isinstance(q.get("widget"), str) or not SLUG_RE.match(q["widget"]):
+            return []
+        p = self.widget_path(q["widget"])
+        if not p.exists():
+            return [f"{where}: widget {q['widget']!r} not found (question-bank/widgets/{q['widget']}.html)"]
+        return [f"{where}: widget {q['widget']}: {e}" for e in lint_widget(p.read_text(encoding="utf-8"))[0]]
 
     def results(self):
         res = self.bank_dir / "results"
@@ -812,6 +885,12 @@ class Vault:
                 if not isinstance(q.get("id"), str) or not ID_RE.match(q["id"]):
                     E.append(f"{tag}: question {i} has a bad id")
                 E += [f"{tag}: {e}" for e in validate_question(q, f"question {i}", need_answer=True)]
+                if q.get("type") == "custom":
+                    if q.get("widget") and SLUG_RE.match(str(q["widget"])) and not self.widget_path(q["widget"]).exists():
+                        E.append(f"{tag}: {q.get('id')} uses widget {q['widget']!r}, but "
+                                 f"question-bank/widgets/{q['widget']}.html doesn't exist")
+                    if q.get("answer") is None and not q.get("model_answer"):
+                        W.append(f"{tag}: {q.get('id')} has neither answer nor model_answer, so only Claude can grade it")
                 if not clean_cell(q.get("concept") or ""):
                     W.append(f"{tag}: {q.get('id')} has no concept, so bank rounds can't track it")
                 for name in embedded_images(q):
@@ -824,6 +903,13 @@ class Vault:
                     import notes  # noqa: PLC0415 (only needed for this check)
                     if not notes.Notes(self).resolve_ref(q["ref"]):
                         W.append(f"{tag}: {q.get('id')} ref {q['ref']!r} names no note")
+        for p in sorted(self.widget_dir.glob("*")) if self.widget_dir.is_dir() else []:
+            if p.suffix != ".html" or not SLUG_RE.match(p.stem):
+                W.append(f"question-bank/widgets/{p.name}: not a widget (name it <lowercase-name>.html)")
+                continue
+            werrs, wwarns = lint_widget(p.read_text(encoding="utf-8"))
+            E += [f"question-bank/widgets/{p.name}: {e}" for e in werrs]
+            W += [f"question-bank/widgets/{p.name}: {w}" for w in wwarns]
         for s in known:
             if not (self.bank_dir / f"{s}.json").exists():
                 W.append(f"question-bank/{s}.json missing (empty bank)")
@@ -847,6 +933,14 @@ class Vault:
         tasks = self.path / "tasks.json"
         if tasks.exists() and not isinstance((load_json(tasks) or {}).get("tasks"), list):
             E.append("tasks.json: needs {\"tasks\": [...]}")
+        chat_dir = self.path / ".chats"  # the page's saved Ask threads; a broken one only hides that thread
+        for p in sorted(chat_dir.glob("*.json")) if chat_dir.is_dir() else []:
+            import chats  # noqa: PLC0415 (only needed for this check)
+            try:
+                probs = chats.validate_thread(json.loads(p.read_text(encoding="utf-8")))
+            except json.JSONDecodeError as e:
+                probs = [f"invalid JSON ({e})"]
+            W += [f".chats/{p.name}: {e}" for e in probs]
 
         # dashboard
         if not self.dashboard.exists():

@@ -16,10 +16,12 @@ Answer exam-style questions with real, correctly indented code, and see progress
 
 - Quiz: Claude-written rounds and bank practice rounds (open concepts weighted 4×, unseen questions preferred).
 - Automatic tracking for bank rounds: concept rows, error notes and the Learning Dashboard update on submit.
-- Progress: per-area rate, open concepts with error notes, a daily streak of questions answered.
+- Progress: per-area share of concepts solved, open concepts with error notes, a daily streak of questions answered.
 - To-do list per vault.
 - Question bank editor with a live preview.
-- Open answers in practice rounds: self-graded against the model answer, or checked by a one-off headless `claude -p` call.
+- Open answers in practice rounds: self-graded against the model answer, or checked by one short headless call to the picked model: Claude (Claude Code), GPT (Codex CLI), Gemini (Gemini CLI) or a local Ollama model. Each provider keeps its own login; the page stores no API keys.
+- Custom exercises: when the five types can't test something (ordering code, trace tables), Claude writes a widget (HTML/CSS/JS) that runs in a sandboxed frame, styled with the page's theme variables and graded on submit.
+- Chats: Ask threads are saved per vault and can be continued; the Claude Code sessions started in the vault's folder are listed next to them, read-only, with a resume command.
 - Three themes (Tide, Dark Lab, Soft Garden), switched from the header and remembered in localStorage.
 
 The Pomodoro timer from the first version was removed (2026-11-24): nobody used it.

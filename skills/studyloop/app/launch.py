@@ -28,10 +28,11 @@ import studyvault as sv  # noqa: E402
 
 PORTS = range(8765, 8776)
 TITLE = "Studyloop"
-# A double-clicked app gets a short PATH; add the places Claude Code and Homebrew install to,
-# so the server finds `claude` for checks and questions.
+# A double-clicked app gets a short PATH; add the places Claude Code, npm, Homebrew and Ollama install to,
+# so the server finds `claude` (or `codex`, `gemini`, `ollama`) for checks and questions.
 EXTRA_PATH = [Path.home() / ".local" / "bin", Path.home() / ".claude" / "local", Path("/opt/homebrew/bin"),
-              Path("/usr/local/bin"), Path.home() / "AppData" / "Roaming" / "npm"]
+              Path("/usr/local/bin"), Path.home() / ".npm-global" / "bin", Path.home() / "AppData" / "Roaming" / "npm",
+              Path.home() / "AppData" / "Local" / "Programs" / "Ollama"]
 
 
 def tell(msg, error=False):
