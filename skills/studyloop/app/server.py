@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE))
 import chats as ch  # noqa: E402
 import llm  # noqa: E402
 import notes as nt  # noqa: E402
+import srs  # noqa: E402
 import studyvault as sv  # noqa: E402
 import updater as up  # noqa: E402
 
@@ -263,6 +264,32 @@ def ask_tutor(subject, lang, message, history=(), question=None, student=None, n
     return run_llm("\n".join(parts), model, timeout=240)
 
 
+def shuffle_choices(picked):
+    """Shuffle options or statements of bank questions, remapping the answer and the explanation's (1)/(A) lines."""
+    for q in picked:
+        if not q.get("shuffle", True):
+            continue
+        kprim = q.get("type") == "kprim" and isinstance(q.get("answer"), list)
+        if q.get("type") not in ("single", "multi") and not kprim:
+            continue
+        items = q["statements"] if kprim else q["options"]
+        order = list(range(len(items)))
+        random.shuffle(order)
+        expl = reorder_explanation(q.get("explanation") or "", order, letters=not kprim)
+        if expl is None:  # it refers to positions in a way we can't follow: keep the bank's order
+            continue
+        if q.get("explanation"):
+            q["explanation"] = expl
+        if kprim:
+            q["statements"], q["answer"] = [items[i] for i in order], [q["answer"][i] for i in order]
+        else:
+            q["options"] = [items[i] for i in order]
+            if isinstance(q.get("answer"), int):
+                q["answer"] = order.index(q["answer"])
+            elif isinstance(q.get("answer"), list):
+                q["answer"] = sorted(order.index(a) for a in q["answer"])
+
+
 class App:
     """The page's view of one vault."""
 
@@ -334,31 +361,60 @@ class App:
                     break
             else:
                 picked.append(pool.pop()[1])
-        for q in picked:  # shuffle options or statements, remap the answer and the explanation's (1)/(A) lines
-            if not q.get("shuffle", True):
-                continue
-            kprim = q.get("type") == "kprim" and isinstance(q.get("answer"), list)
-            if q.get("type") not in ("single", "multi") and not kprim:
-                continue
-            items = q["statements"] if kprim else q["options"]
-            order = list(range(len(items)))
-            random.shuffle(order)
-            expl = reorder_explanation(q.get("explanation") or "", order, letters=not kprim)
-            if expl is None:  # it refers to positions in a way we can't follow: keep the bank's order
-                continue
-            if q.get("explanation"):
-                q["explanation"] = expl
-            if kprim:
-                q["statements"], q["answer"] = [items[i] for i in order], [q["answer"][i] for i in order]
-            else:
-                q["options"] = [items[i] for i in order]
-                if isinstance(q.get("answer"), int):
-                    q["answer"] = order.index(q["answer"])
-                elif isinstance(q.get("answer"), list):
-                    q["answer"] = sorted(order.index(a) for a in q["answer"])
+        shuffle_choices(picked)
         return {"id": datetime.now().strftime("bank-%Y%m%d-%H%M%S"), "source": "bank",
                 "title": ", ".join(self.v.title(s) for s in slugs), "reveal": True,
                 "questions": self.with_notes(picked)}
+
+    def due(self):
+        """Today's spaced-repetition numbers for the page (srs.py)."""
+        pl = self.v.review_plan()
+        bank = self.bank_by_concept()
+        todo = pl["due"] + pl["new"][:pl["new_left"]]
+        return {**self.v.due_summary(), "round_size": self.v.review_settings()["round_size"],
+                "need_question": [{"area": i["area"], "concept": i["concept"]} for i in todo
+                                  if srs.key(i["area"], i["concept"]) not in bank],
+                "more": len(pl["new"][pl["new_left"]:]) + sum(1 for i in pl["later"] if i["last"] != pl["today"])}
+
+    def bank_by_concept(self):
+        out = {}
+        for a in self.v.areas():
+            for q in self.v.bank(a["slug"]).get("questions", []):
+                if (q.get("concept") or "").strip():
+                    out.setdefault(srs.key(a["slug"], q["concept"]), []).append(dict(q, area=a["slug"]))
+        return out
+
+    def due_round(self, mode="due", n=None):
+        """A bank round for the concepts due today (mode "due": due reviews, then today's new concepts)
+        or beyond today's plan (mode "more": the next new concepts, then early reviews), one question per
+        concept, the one asked longest ago."""
+        pl = self.v.review_plan()
+        n = n or self.v.review_settings()["round_size"]
+        left = pl["new_left"]
+        if mode == "more":
+            todo = pl["new"][left:] + [i for i in pl["later"] if i["last"] != pl["today"]]
+        else:
+            todo = pl["due"] + pl["new"][:left]
+        bank = self.bank_by_concept()
+        asked = {}
+        for r in self.v.results():
+            for a in r.get("answers", []):
+                k = (a.get("area"), a.get("id"))
+                asked[k] = max(asked.get(k, ""), r.get("submitted_at") or "")
+        picked = []
+        for i in todo:
+            qs = bank.get(srs.key(i["area"], i["concept"]))
+            if not qs:
+                continue
+            random.shuffle(qs)
+            picked.append(min(qs, key=lambda q: asked.get((q["area"], q.get("id")), "")))
+            if len(picked) >= n:
+                break
+        shuffle_choices(picked)
+        title = {"de": ("Heute fällig", "Weiterlernen"), "en": ("Due today", "Keep going")}
+        t = title.get(self.v.lang, title["en"])[mode == "more"]
+        return {"id": datetime.now().strftime("due-%Y%m%d-%H%M%S"), "source": "bank", "title": t,
+                "reveal": True, "due_mode": mode, "questions": self.with_notes(picked)}
 
     def get_round(self, rid):
         if not sv.ID_RE.match(rid):
@@ -609,7 +665,10 @@ class App:
             day = (r.get("submitted_at") or "")[:10]
             if day:
                 activity[day] = activity.get(day, 0) + sum(1 for a in r.get("answers", []) if answered(a))
-        return {"areas": areas, "open": open_concepts, "activity": activity,
+        pl = self.v.review_plan()
+        schedule = [{k: i[k] for k in ("area", "concept", "status", "due", "overdue")} for i in pl["due"] + pl["later"]]
+        return {"areas": areas, "open": open_concepts, "activity": activity, "schedule": schedule,
+                "reviews": self.v.due_summary(),
                 "total": {"attempts": st["total"], "correct": st["correct"], "rate": st["rate"], "level": st["level"]}}
 
     def get_tasks(self):
@@ -788,7 +847,13 @@ def make_handler(vaults):
                     if method == "PUT":
                         app.v.put_bank(slug, self.body())
                         return self.send(200, {"ok": True})
+                if method == "GET" and p == "/api/due":
+                    return self.send(200, app.due())
                 if method == "GET" and p == "/api/round":
+                    if "due" in q:
+                        mode = q["due"][0] if q["due"][0] in ("due", "more") else "due"
+                        n = int(q["n"][0]) if "n" in q else None
+                        return self.send(200, app.due_round(mode, max(1, min(20, n)) if n else None))
                     if "id" in q:
                         r = app.get_round(q["id"][0])
                         return self.send(200, r) if r else self.send(404, {"error": "no such round"})

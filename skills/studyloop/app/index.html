@@ -540,6 +540,7 @@ img.embed { display: block; margin: .5rem 0; }
 .crow.is-picking > a[data-chat-open] { padding-right: 10px; }
 @media (hover: hover) { .crow > a[data-chat-open]:hover, .rounds a:hover { background: var(--raised); } }
 .crow > a[aria-current="page"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+.rounds .srow { display: grid; gap: 4px; padding: 8px 10px; }
 .crow .ct, .rounds .ct { font-size: .875rem; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
 .crow .cm, .rounds .cm { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: .75rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .crow__del { position: absolute; top: 4px; right: 2px; width: 30px; height: 30px; opacity: 0; transition: opacity var(--fast) var(--ease); }
@@ -713,6 +714,10 @@ const DE = {
   "Delete chat": "Chat löschen", "this chat": "diesen Chat", "Close the chat": "Chat schliessen", "Open chat": "Offener Chat",
   "The round wasn't saved, so it can't be reopened.": "Die Runde wurde nicht gespeichert und lässt sich nicht wieder öffnen.",
   "The Claude Code session is removed from Claude Code too: claude --resume can't open it anymore.": "Die Claude-Code-Sitzung wird auch aus Claude Code entfernt: claude --resume kann sie nicht mehr öffnen.",
+  "Due today": "Heute fällig", "Keep going": "Weiterlernen", "More new concepts first, then early reviews": "Zuerst weitere neue Konzepte, dann frühe Wiederholungen",
+  "New concepts are paused until the overdue reviews are done.": "Neue Konzepte sind pausiert, bis die überfälligen Wiederholungen erledigt sind.",
+  "Nothing due that the bank has a question for.": "Für das Fällige hat die Fragenbank keine Frage.", "All done for today.": "Für heute alles erledigt.",
+  "Nothing left to review right now": "Gerade nichts mehr zu wiederholen", "Next review": "Nächste Wiederholung", "today": "heute",
   "Recent rounds": "Letzte Runden", "Reopen one to see it again or grade open answers": "Öffne eine, um sie nochmals anzusehen oder offene Antworten zu bewerten",
   "this round wasn't saved": "diese Runde wurde nicht gespeichert", "this Claude Code session is still in use; close it first": "diese Claude-Code-Sitzung ist noch in Gebrauch; schliess sie zuerst", "No chats yet. Ask Claude about a question or a note, or run /studyloop in this folder.": "Noch keine Chats. Frag Claude zu einer Frage oder Notiz, oder starte /studyloop in diesem Ordner.",
   "Copy resume command": "Befehl zum Fortsetzen kopieren", "Copied: paste it into a terminal": "Kopiert: im Terminal einfügen", "Copy this command:": "Kopiere diesen Befehl:",
@@ -802,6 +807,9 @@ const DE_PAT = [
   [/^(.+) answers from now on$/, "Ab jetzt antwortet $1"], [/^Q(\d+) is unanswered\. Submit anyway\?$/, "F$1 ist unbeantwortet. Trotzdem abgeben?"],
   [/^Delete: (.*)$/s, "Löschen: $1"], [/^Delete (.+)\?$/, "$1 löschen?"], [/^Edit (.+)$/, "$1 bearbeiten"],
   [/^Round from Claude · (\d+) questions$/, "Runde von Claude · $1 Fragen"], [/^Round from Claude · (.*)$/, "Runde von Claude · $1"], [/^Practice round · (.*)$/, "Übungsrunde · $1"],
+  [/^(\d+) due$/, "$1 fällig"], [/^(\d+) in the next 7 days$/, "$1 in den nächsten 7 Tagen"], [/^(\d+) new$/, "$1 neu"], [/^(\d+) overdue$/, "$1 überfällig"], [/^(\d+) days overdue$/, (_, n) => n === "1" ? "1 Tag überfällig" : n + " Tage überfällig"], [/^exam in (\d+) days$/, "Prüfung in $1 Tagen"],
+  [/^Start due round \((\d+) questions\)$/, "Fällige Runde starten ($1 Fragen)"], [/^due (\d{4}-\d{2}-\d{2})$/, "fällig $1"],
+  [/^(\d+) due concept\(s\) need a question: ask Claude in \/studyloop$/, "$1 fällige(s) Konzept(e) brauchen eine Frage: frag Claude in /studyloop"],
   [/^(\d+) open$/, "$1 offen"], [/^(\d+) of (\d+) done$/, "$1 von $2 erledigt"], [/^(\d+) of (\d+) answered$/, "$1 von $2 beantwortet"], [/^(\d+) of (\d+) right$/, "$1 von $2 richtig"],
   [/^(\d+)\/(\d+) right$/, "$1/$2 richtig"], [/^Could not save: (.*?)(\.?)$/s, (_, m, dot) => `Speichern fehlgeschlagen: ${tr(m)}${dot}`],
   [/^Options for question (\d+)$/, "Antworten zu Frage $1"], [/^Question (\d+)$/, "Frage $1"], [/^Q(\d+)$/, "F$1"],
@@ -1593,6 +1601,8 @@ async function renderHome() {
   catch (e) { app.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   try { claudeRound = await api("/api/round?id=current"); } catch (_) {}
   try { recent = (await api("/api/reviews")).rounds; } catch (_) {}
+  let due = null;
+  try { due = await api("/api/due"); } catch (_) {}
   if (view !== "quiz" || round) return;
   const withQs = areas.filter(a => a.count);
   const preset = new Set((new URLSearchParams(location.search).get("area") || "").split(",").filter(Boolean));
@@ -1600,6 +1610,7 @@ async function renderHome() {
     ${claudeRound ? `<section class="block hero" aria-labelledby="cr-h"><div class="row"><div class="grow">
         <p class="meta">Round from Claude · ${claudeRound.questions.length} questions</p><h2 id="cr-h">${esc(claudeRound.title || claudeRound.id)}</h2></div>
         <button class="btn btn--mint" id="go-claude"><svg aria-hidden="true"><use href="#i-play"/></svg>Start</button></div></section>` : ""}
+    ${due ? dueHTML(due) : ""}
     <section class="block" aria-labelledby="pr-h">
       <div class="section-head"><h2 id="pr-h">Practice</h2><p class="meta">Open concepts come up 4× as often</p></div>
       ${withQs.length ? `<div class="areas">${withQs.map(a => `<label class="area-pick"><input type="checkbox" class="check" value="${a.slug}" ${!preset.size || preset.has(a.slug) ? "checked" : ""}>
@@ -1620,6 +1631,7 @@ async function renderHome() {
       <ul class="list" id="list"></ul>
     </section></div>`;
   if (claudeRound) $("#go-claude").onclick = () => startRound(claudeRound);
+  app.querySelectorAll("[data-due]").forEach(b => b.onclick = () => startDue(b.dataset.due));
   app.querySelectorAll("[data-review]").forEach(a => a.onclick = e => { e.preventDefault(); openReview(a.dataset.review); });
   if (withQs.length) {
     $("#all-none").onclick = () => { const boxes = [...app.querySelectorAll(".area-pick input")]; const on = boxes.some(b => b.checked); boxes.forEach(b => b.checked = !on); $("#all-none").textContent = on ? "Select all" : "Select none"; };
@@ -1633,6 +1645,31 @@ async function renderHome() {
     };
   }
   paintTasks(tasks.tasks || []);
+}
+
+// ---- spaced repetition: today's due concepts (srs.py) ----
+function dueHTML(d) {
+  const todo = d.due + d.new_today, ask = d.need_question.length, servable = todo - ask;
+  const bits = [`${d.due} due`, `${d.new_today} new`];
+  if (d.overdue) bits.push(`${d.overdue} overdue`);
+  if (d.exam_date) { const days = Math.round((new Date(d.exam_date) - new Date(d.today)) / 864e5); if (days >= 0) bits.push(`exam in ${days} days`); }
+  const n = Math.min(servable, d.round_size);
+  return `<section class="block" aria-labelledby="due-h">
+    <div class="section-head"><h2 id="due-h">Due today</h2><p class="meta">${bits.map(esc).join(" · ")}</p></div>
+    ${d.paused ? `<p class="small">New concepts are paused until the overdue reviews are done.</p>` : ""}
+    <div class="row">${servable > 0
+      ? `<button class="btn btn--mint" data-due="due"><svg aria-hidden="true"><use href="#i-play"/></svg>Start due round (${n} questions)</button>`
+      : `<p class="meta grow">${todo ? "Nothing due that the bank has a question for." : "All done for today."}</p>`}
+      ${d.more ? `<button class="btn" data-due="more" title="More new concepts first, then early reviews">Keep going</button>` : ""}</div>
+    ${ask ? `<details class="small"><summary>${ask} due concept(s) need a question: ask Claude in /studyloop</summary>
+      <ul>${d.need_question.map(c => `<li>${esc(areaTitle(c.area))}: ${esc(c.concept)}</li>`).join("")}</ul></details>` : ""}
+  </section>`;
+}
+async function startDue(mode) {
+  let r = await api(`/api/round?due=${mode}`);
+  if (!r.questions.length && mode === "due") r = await api("/api/round?due=more");
+  if (!r.questions.length) return toast("Nothing left to review right now");
+  startRound(r);
 }
 
 function paintTasks(tasks) {
@@ -1725,7 +1762,11 @@ function renderRound() {
     mountWidgets(app, round.questions, true, null);
     wireAsks(app);
     $("#again").onclick = async () => {
-      if (round.source === "bank") {
+      if (round.due_mode) {
+        let r = await api(`/api/round?due=${round.due_mode}`);
+        if (!r.questions.length && round.due_mode === "due") r = await api("/api/round?due=more");
+        if (r.questions.length) return startRound(r);
+      } else if (round.source === "bank") {
         const areas = [...new Set(round.questions.map(q => q.area).filter(Boolean))];
         const r = await api(`/api/round?n=4&area=${areas.join(",")}`); if (r.questions.length) return startRound(r);
       }
@@ -1921,6 +1962,9 @@ async function renderProgress() {
           <div class="bar ${a.rate === null ? "none" : ""}" role="img" aria-label="${a.rate === null ? "no data" : a.rate + " percent"}">${a.rate === null ? "" : `<i data-l="${lvl(a.rate)}" style="width: ${a.rate}%"></i>`}</div>
           <div class="acts">${a.bank ? `<button class="btn btn--sm" data-drill="${a.slug}">Drill</button>` : `<span class="chip" title="no bank questions">no bank</span>`}</div></div>`).join("")}
     </section><div class="stack">
+    ${P.schedule?.length ? `<section class="block" aria-labelledby="sched-h"><div class="section-head"><h2 id="sched-h">Next review</h2><p class="meta">${esc(scheduleMeta(P.reviews))}</p></div>
+      <div class="concepts" tabindex="0" aria-label="Next review"><ul class="rounds">${P.schedule.map(c => `<li class="srow"><span class="ct">${esc(c.concept)}</span>
+        <span class="cm"><span class="chip">${esc(areaTitle(c.area))}</span>${c.due <= P.reviews.today ? `<span class="chip chip--mint">${c.overdue ? tr(`${c.overdue} days overdue`) : tr("today")}</span>` : `<span>${esc(tr(`due ${c.due}`))}</span>`}</span></li>`).join("")}</ul></div></section>` : ""}
     <section class="block" aria-labelledby="open-h"><div class="section-head"><h2 id="open-h">Open concepts</h2><p class="meta">${P.open.length ? "missed last time" : ""}</p></div>
       ${P.open.length ? `<div class="concepts" tabindex="0" aria-label="Open concepts">` + P.open.map(c => `<details class="concept"><summary><svg aria-hidden="true"><use href="#i-chev"/></svg><span>${esc(c.name)}</span><span class="tags"><span class="chip">${esc(c.area_title)}</span><span class="chip chip--mint">${c.correct}/${c.attempts} right</span></span></summary>
           <div class="note">${c.note ? md(c.note) : `<p class="muted">No error note.</p>`}</div></details>`).join("") + `</div>` : `<p class="empty">Nothing open. Every tested concept was right last time.</p>`}
@@ -1936,6 +1980,10 @@ async function renderProgress() {
     view = "quiz"; markTab("quiz");
     startRound(r);
   });
+}
+function scheduleMeta(r) {
+  const alg = { leitner: "Leitner", sm2: "SM-2", fsrs: "FSRS" }[r.algorithm] || r.algorithm;
+  return [alg, tr(`${r.due} due`), tr(`${r.next7} in the next 7 days`)].join(" · ");
 }
 // the loop: an open ring that closes as the rate grows, with a point where you are
 function loopRing(rate) {

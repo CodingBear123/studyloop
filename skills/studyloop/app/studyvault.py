@@ -22,9 +22,12 @@ import json
 import math
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from difflib import SequenceMatcher
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import srs  # noqa: E402
 
 VERSION = 1
 MANIFEST = "studyvault.json"
@@ -58,7 +61,10 @@ LABELS = {
            "excluded": "not on the exam", "stats": "Stats",
            "stat_names": ("Total Questions", "Solved Share", "Unresolved Concepts", "Resolved Concepts",
                           "Weakest Area", "Strongest Area"),
-           "levels": ("Weak", "Fair", "Good", "Mastered", "Unmeasured")},
+           "levels": ("Weak", "Fair", "Good", "Mastered", "Unmeasured"),
+           "reviews": "Reviews", "rev_cols": ("Area", "Due today", "Next 7 days"), "as_of": "As of",
+           "rev_line": "{alg} · {new} new concept(s) today, {untested} untested · {overdue} overdue",
+           "exam_in": "exam on {d}, in {n} day(s)", "paused": "new concepts paused until the overdue reviews are done"},
     "de": {"tracker": "Konzept-Tracker", "head": ("Konzept", "Versuche", "Richtig", "Zuletzt getestet", "Status"),
            "notes": "### Fehlernotizen", "confusion": "Verwechslung", "key": "Kernpunkt",
            "placeholder": "(wird bei Fehlern ergänzt)",
@@ -68,7 +74,10 @@ LABELS = {
            "excluded": "nicht prüfungsrelevant", "stats": "Statistik",
            "stat_names": ("Fragen total", "Anteil gelöst", "Offene Konzepte", "Gelöste Konzepte",
                           "Schwächster Bereich", "Stärkster Bereich"),
-           "levels": ("Schwach", "Mittel", "Gut", "Sicher", "Ungemessen")},
+           "levels": ("Schwach", "Mittel", "Gut", "Sicher", "Ungemessen"),
+           "reviews": "Wiederholung", "rev_cols": ("Bereich", "Heute fällig", "Nächste 7 Tage"), "as_of": "Stand",
+           "rev_line": "{alg} · {new} neue(s) Konzept(e) heute, {untested} ungetestet · {overdue} überfällig",
+           "exam_in": "Prüfung am {d}, in {n} Tag(en)", "paused": "neue Konzepte pausiert, bis die überfälligen Wiederholungen erledigt sind"},
 }
 NOTES_HEADS = tuple(L["notes"] for L in LABELS.values())
 PLACEHOLDERS = tuple(L["placeholder"] for L in LABELS.values())
@@ -600,11 +609,107 @@ class Vault:
                                else concept_template(self.title(slug), self.lang))
             texts[slug] = apply_answer(texts[slug], clean_cell(a["concept"]), a["correct"],
                                        a.get("confusion", ""), a.get("key_point", ""), today, self.lang)
+        self.review_entries(write=True)  # a vault without a log gets it filled from older data first
         for slug, text in texts.items():
             write_text(self.concept_path(slug), text)
+        srs.append_log(self.review_log, [{"date": today, "area": a["area"], "concept": clean_cell(a["concept"]),
+                                          "correct": a["correct"]} for a in answers])
         if round_id:
             self.mark_tracked(round_id, len(answers))
         return self.recompute()
+
+    # ----- spaced repetition (srs.py) -----
+
+    @property
+    def review_log(self):
+        return self.path / srs.LOG
+
+    def review_settings(self):
+        return srs.settings(self.manifest)
+
+    def review_entries(self, write=False):
+        """The review log. A vault without one reads as if filled from its results and trackers
+        (backfill_entries); with write=True that is saved as the log, once."""
+        if not self.review_log.exists():
+            entries = self.backfill_entries()
+            if write and entries:
+                srs.write_log(self.review_log, entries)
+            return entries
+        return srs.read_log(self.review_log)[0]
+
+    def backfill_entries(self):
+        """Log entries from older data: every graded answer in results/ on its day, then one entry for each
+        tested tracker row that has none, on its Last Tested date (right if solved, wrong if open)."""
+        out, seen = [], set()
+        for r in self.results():
+            day = (r.get("submitted_at") or "")[:10]
+            try:
+                date.fromisoformat(day)
+            except ValueError:
+                continue
+            for a in r.get("answers", []):
+                concept = clean_cell(a.get("concept") or "")
+                if isinstance(a.get("correct"), bool) and concept and self.area(a.get("area") or ""):
+                    out.append({"date": day, "area": a["area"], "concept": concept, "correct": a["correct"]})
+                    seen.add(srs.key(a["area"], concept))
+        for a in self.areas():
+            for row in self.concepts(a["slug"])[0]:
+                if row["status"] == "untested" or srs.key(a["slug"], row["name"]) in seen:
+                    continue
+                try:
+                    date.fromisoformat(row["last"])
+                except ValueError:
+                    continue
+                out.append({"date": row["last"], "area": a["slug"], "concept": row["name"],
+                            "correct": row["status"] == "solved"})
+        out.sort(key=lambda e: e["date"])
+        return out
+
+    def review_concepts(self):
+        """Every tracker row, in manifest and table order, for srs.plan."""
+        out = []
+        for a in self.areas():
+            for row in self.concepts(a["slug"])[0]:
+                out.append({"area": a["slug"], "name": row["name"], "status": row["status"],
+                            "attempts": row["attempts"], "correct": row["correct"],
+                            "excluded": bool(a.get("excluded")), "order": len(out)})
+        return out
+
+    def review_plan(self, today=None):
+        return srs.plan(self.review_concepts(), self.review_entries(), self.review_settings(), today)
+
+    def rename_reviews(self, slug, old, new):
+        """Move a concept's review history to its new name; returns how many entries changed."""
+        if not self.area(slug):
+            raise ValueError(f"unknown area {slug!r}")
+        new = clean_cell(new or "")
+        if not new:
+            raise ValueError("new name is empty")
+        entries = self.review_entries(write=True)
+        k, n = srs.key(slug, old), 0
+        for e in entries:
+            if srs.key(e["area"], e["concept"]) == k:
+                e["concept"], n = new, n + 1
+        if n:
+            srs.write_log(self.review_log, entries)
+        return n
+
+    def due_summary(self, today=None):
+        """Per area: due today and due in the next 7 days, plus today's new-concept numbers."""
+        pl = self.review_plan(today)
+        t = date.fromisoformat(pl["today"])
+        week = (t + timedelta(days=7)).isoformat()
+        areas = {}
+        for i in pl["due"]:
+            areas.setdefault(i["area"], [0, 0])[0] += 1
+        for i in pl["later"]:
+            if i["due"] <= week:
+                areas.setdefault(i["area"], [0, 0])[1] += 1
+        return {"today": pl["today"], "algorithm": pl["algorithm"], "exam_date": pl["exam_date"],
+                "due": len(pl["due"]), "overdue": pl["overdue"], "new_today": pl["new_left"],
+                "untested": len(pl["new"]), "paused": pl["paused"],
+                "next7": sum(n for _, n in areas.values()),
+                "areas": {k: {"due": d, "next7": w} for k, (d, w) in areas.items()}}
 
     def mark_tracked(self, round_id, n):
         res = self.bank_dir / "results"
@@ -646,7 +751,8 @@ class Vault:
         return {"areas": areas, "total": T, "correct": C, "rate": tr, "level": badge(tr, lang),
                 "unresolved": unres, "resolved": res, "untested": untested, "weakest": weak, "strongest": strong}
 
-    def render_dashboard(self, st=None):
+    def render_dashboard(self, st=None, today=None):
+        """today: the date the Reviews section is for (check passes the one the file was written with)."""
         st = st or self.stats()
         L = labels(self.lang)
         subject = self.manifest.get("subject") or ""
@@ -670,7 +776,31 @@ class Vault:
                   f"- **{n[3]}**: {st['resolved']}",
                   f"- **{n[4]}**: {st['weakest']}",
                   f"- **{n[5]}**: {st['strongest']}", ""]
+        lines += self.render_reviews(L, today)
         return "\n".join(lines)
+
+    def render_reviews(self, L, today=None):
+        ds = self.due_summary(today)
+        t = date.fromisoformat(ds["today"])
+        alg = {"leitner": "Leitner", "sm2": "SM-2", "fsrs": "FSRS"}[ds["algorithm"]]
+        head = f"> {L['as_of']} {ds['today']} · " + L["rev_line"].format(
+            alg=alg, new=ds["new_today"], untested=ds["untested"], overdue=ds["overdue"])
+        if ds["exam_date"]:
+            ex = date.fromisoformat(ds["exam_date"])
+            if ex >= t:
+                head += " · " + L["exam_in"].format(d=ds["exam_date"], n=(ex - t).days)
+        if ds["paused"]:
+            head += " · " + L["paused"]
+        cols = L["rev_cols"]
+        lines = ["---", "", f"## {L['reviews']}", "", head, "",
+                 "| " + " | ".join(cols) + " |", "|" + "|".join("-" * (len(c) + 2) for c in cols) + "|"]
+        for a in self.areas():
+            if a.get("excluded"):
+                continue
+            c = ds["areas"].get(a["slug"], {"due": 0, "next7": 0})
+            lines.append(f"| {a['title']} | {c['due']} | {c['next7']} |")
+        lines += [f"| **Total** | **{ds['due']}** | **{ds['next7']}** |", ""]
+        return lines
 
     def recompute(self):
         # trackers from before the status words: rewrite 🔴 🟢 ⚪ in place
@@ -777,7 +907,8 @@ class Vault:
         latest = load_json(self.bank_dir / "results" / "latest.json")
         m = self.manifest
         return {"vault": str(self.path), "subject": m.get("subject"), "language": self.lang,
-                "exam": m.get("exam"), "scope": m.get("scope"), "manifest": self.has_manifest(), **st,
+                "exam": m.get("exam"), "exam_date": m.get("exam_date"), "scope": m.get("scope"),
+                "manifest": self.has_manifest(), **st, "reviews": self.due_summary(),
                 "untracked_results": untracked,
                 "latest_result": {k: latest.get(k) for k in ("round_id", "source", "submitted_at", "tracked")}
                 if isinstance(latest, dict) else None}
@@ -824,6 +955,7 @@ class Vault:
             if FOLDER_RE.match(d) and d not in folders:
                 W.append(f"folder {d}/ is not listed in {MANIFEST} (area or extra_folders)")
         known = set(slugs)
+        E += [f"{MANIFEST}: {e}" for e in srs.validate_settings(m)]
 
         # concept trackers
         for p in sorted(self.concepts_dir.glob("*.md")) if self.concepts_dir.is_dir() else []:
@@ -942,10 +1074,25 @@ class Vault:
                 probs = [f"invalid JSON ({e})"]
             W += [f".chats/{p.name}: {e}" for e in probs]
 
+        # review log: bad lines are skipped when scheduling; entries must name a tracked concept
+        if self.review_log.exists():
+            entries, probs = srs.read_log(self.review_log)
+            E += [f"{srs.LOG}: {e}" for e in probs]
+            rows = {srs.key(a["slug"], r["name"]) for a in self.areas() for r in self.concepts(a["slug"])[0]}
+            lost = {}
+            for e in entries:
+                k = srs.key(e["area"], e["concept"])
+                if k not in rows:
+                    lost[k] = e
+            for e in lost.values():
+                W.append(f"{srs.LOG}: {e['area']} / {e['concept']!r} is not in concepts/{e['area']}.md "
+                         f"(renamed? `studyvault.py reviews VAULT --rename {e['area']} OLD NEW`)")
+
         # dashboard
         if not self.dashboard.exists():
             E.append(f"{DASHBOARD} missing: run `studyvault.py recompute`")
-        elif self.has_manifest() and self.dashboard.read_text(encoding="utf-8") != self.render_dashboard():
+        elif self.has_manifest() and (dash := self.dashboard.read_text(encoding="utf-8")) != self.render_dashboard(
+                today=dashboard_date(dash)):
             E.append(f"{DASHBOARD} is out of date with concepts/: run `studyvault.py recompute`")
 
         # wiki links (Obsidian resolves by file name, path suffix, or path from the Obsidian root)
@@ -971,6 +1118,12 @@ class Vault:
         for f, ts in sorted(broken.items()):
             W.append(f"{f}: broken link(s) {', '.join(sorted(set(ts))[:5])}")
         return E, W
+
+
+def dashboard_date(text):
+    """The day a dashboard's Reviews section was written for (None: an older dashboard without one)."""
+    m = re.search(r"^> (?:" + "|".join(L["as_of"] for L in LABELS.values()) + r") (\d{4}-\d{2}-\d{2}) ", text, re.M)
+    return date.fromisoformat(m[1]) if m else None
 
 
 # ---------- init / migrate ----------
@@ -1094,6 +1247,11 @@ def main(argv=None):
     p.add_argument("vault")
     p.add_argument("--write", action="store_true")
     sub.add_parser("find").add_argument("root")
+    p = sub.add_parser("reviews", help="what is due today (spaced repetition)")
+    p.add_argument("vault")
+    p.add_argument("--backfill", action="store_true", help="write .reviews.jsonl from results and trackers")
+    p.add_argument("--rename", nargs=3, metavar=("AREA", "OLD", "NEW"), help="move a concept's history")
+    p.add_argument("--more", action="store_true", help="also list the next new concepts and early reviews")
     a = ap.parse_args(argv)
 
     def out(obj):
@@ -1130,6 +1288,30 @@ def main(argv=None):
         elif a.cmd == "init":
             v, made = init_vault(a.vault, a.subject, a.area, a.language, a.scope)
             out({"vault": str(v.path), "created": made})
+        elif a.cmd == "reviews":
+            v = Vault(a.vault)
+            if a.backfill:
+                if v.review_log.exists():
+                    raise ValueError(f"{srs.LOG} already exists; it is only filled once")
+                n = len(v.review_entries(write=True))
+                v.recompute()
+                out({"backfilled": n})
+            elif a.rename:
+                n = v.rename_reviews(*a.rename)
+                v.recompute()
+                out({"renamed": n})
+            else:
+                pl = v.review_plan()
+                left = pl["new_left"]
+                res = {k: pl[k] for k in ("today", "algorithm", "exam_date", "overdue", "paused", "new_quota",
+                                          "new_introduced", "new_left")}
+                res["due"] = pl["due"]
+                res["new_today"] = pl["new"][:left]
+                if a.more:
+                    res["more_new"] = pl["new"][left:left + 10]
+                    res["early"] = [i for i in pl["later"] if i["last"] != pl["today"]][:10]
+                res["untested"] = len(pl["new"])
+                out(res)
         elif a.cmd == "migrate":
             data, made, plan = migrate_vault(a.vault, a.write)
             out({"manifest": data, "written": a.write, "changes": plan, "created": made})

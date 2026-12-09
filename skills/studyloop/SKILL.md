@@ -39,14 +39,20 @@ write to tracking data goes through one script.
 3. Run `studyvault.py status VAULT` and `studyvault.py check VAULT`. Fix errors before quizzing
    (usually `recompute`); mention warnings in one line.
 4. If `status` lists `untracked_results`, the user took a round you haven't graded: go to step 6 for it first.
+5. If the manifest has no `exam_date` but `exam` mentions a date, offer to set `"exam_date": "YYYY-MM-DD"`
+   (it paces spaced repetition); write it on a yes.
 
 ## 2. Pick the session
 
 Build the choice from `status` (rates, open concepts, unmeasured areas). Skip the question if the
 user already said what they want.
 
+Concepts come due on a spaced-repetition schedule (`status` → `reviews`; details in
+`references/studyvault-spec.md`). When the user just says "quiz me" and something is due, start with **Due**.
+
 | Session | When | Round |
 |---|---|---|
+| **Due** | `reviews.due` or `reviews.new_today` > 0, or the user says "more" after one | `studyvault.py reviews VAULT` (with `--more` after "more"): the due concepts in its order, then today's new ones, using their exact names; 4–10 questions |
 | **Diagnostic** | unmeasured areas or untested concepts exist | 1 question per unmeasured area, or untested concepts (use their exact names), easy/medium |
 | **Drill** | Weak/Fair areas or open concepts | open concepts rephrased in new contexts, medium/hard |
 | **Area** | user names a topic | 4 questions from that area |
@@ -119,11 +125,16 @@ python3 APP/studyvault.py record VAULT /tmp/graded.json
    {"area": "java", "concept": "checked exceptions", "correct": true}]}
 ```
 
-It updates the concept rows (new row, open→solved when right, solved→open when wrong again, error notes), recomputes
+It updates the concept rows (new row, open→solved when right, solved→open when wrong again, error notes), adds each
+answer to the review log (`.reviews.jsonl`, which schedules when the concept comes back), recomputes
 `Learning Dashboard.md`, and marks the results file as tracked. Don't include answers that already have
 `"recorded": true`. If it rejects the input, fix the JSON, don't hand-edit files.
 
-Then offer to save the good questions from this round to the bank (`question-bank/{area}.json`, with `id`,
+If you rename a concept in a tracker, run `studyvault.py reviews VAULT --rename AREA "old" "new"` so its review
+history follows.
+
+Then offer to save the good questions from this round to the bank (always for concepts that came due without
+a bank question, so the page can ask them next time) (`question-bank/{area}.json`, with `id`,
 `answer`, `explanation`, `concept`), and do it on a yes. Run `check` once at the end of the session.
 
 ## References

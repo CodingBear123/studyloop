@@ -15,6 +15,7 @@ Answer exam-style questions with real, correctly indented code, and see progress
 ## Capabilities
 
 - Quiz: Claude-written rounds and bank practice rounds (open concepts weighted 4×, unseen questions preferred).
+- Spaced repetition per concept: Leitner by default (SM-2 or FSRS per vault), paced by the exam date. A "Due today" round brings due concepts, most overdue first, then the day's share of new ones; "Keep going" goes beyond the plan. Every graded answer is logged to `.reviews.jsonl`, and the dashboard and Progress tab show what is due.
 - Automatic tracking for bank rounds: concept rows, error notes and the Learning Dashboard update on submit.
 - Progress: per-area share of concepts solved, open concepts with error notes, a daily streak of questions answered.
 - To-do list per vault.

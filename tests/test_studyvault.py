@@ -13,6 +13,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parent.parent / "skills" / "studyloop" / "app"
 sys.path.insert(0, str(APP))
 import studyvault as sv  # noqa: E402
+import srs  # noqa: E402
 import server  # noqa: E402
 import chats as chats_mod  # noqa: E402
 import llm as llm_mod  # noqa: E402
@@ -672,12 +673,189 @@ class ServerTests(unittest.TestCase):
 
     def test_progress_shape(self):
         p = self.app.progress()
-        self.assertEqual({"areas", "open", "activity", "total"}, set(p))
+        self.assertEqual({"areas", "open", "activity", "total", "schedule", "reviews"}, set(p))
         self.assertEqual(p["areas"][0]["bank"], 1)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpacedRepetitionTests(unittest.TestCase):
+    D = staticmethod(lambda s: srs.date.fromisoformat(s))
+
+    def log(self, *rows, area="closures", concept="late binding"):
+        return [{"date": d, "area": area, "concept": concept, "correct": c} for d, c in rows]
+
+    def test_leitner_moves_boxes(self):
+        s = srs.replay(self.log(("2026-12-01", True), ("2026-12-04", True)))[srs.key("closures", "late binding")]
+        self.assertEqual((s["state"]["box"], s["due"].isoformat()), (3, "2026-12-11"))  # right twice: box 3, 7 days
+        s = srs.replay(self.log(("2026-12-01", True), ("2026-12-04", True), ("2026-12-11", False)))[("closures", "late binding")]
+        self.assertEqual((s["state"]["box"], s["due"].isoformat(), s["lapses"]), (1, "2026-12-12", 1))
+
+    def test_sm2_intervals(self):
+        e = self.log(("2026-12-01", True), ("2026-12-02", True), ("2026-12-08", True))
+        s = srs.replay(e, "sm2")[("closures", "late binding")]
+        self.assertEqual((s["state"]["ivl"], s["due"].isoformat()), (15, "2026-12-23"))
+        s = srs.replay(e + self.log(("2026-12-23", False)), "sm2")[("closures", "late binding")]
+        self.assertEqual((s["state"]["ivl"], s["state"]["n"]), (1, 0))
+        self.assertLess(s["state"]["ef"], 2.5)
+
+    def test_fsrs_grows_on_right_and_shrinks_on_wrong(self):
+        first = srs.replay(self.log(("2026-12-01", True)), "fsrs")[("closures", "late binding")]
+        self.assertEqual(first["due"].isoformat(), "2026-12-04")  # default first stability for Good: ~3 days
+        right = srs.replay(self.log(("2026-12-01", True), ("2026-12-04", True)), "fsrs")[("closures", "late binding")]
+        wrong = srs.replay(self.log(("2026-12-01", True), ("2026-12-04", False)), "fsrs")[("closures", "late binding")]
+        self.assertGreater(right["state"]["s"], first["state"]["s"])
+        self.assertLess(wrong["state"]["s"], first["state"]["s"])
+        self.assertGreater(wrong["state"]["d"], right["state"]["d"])
+
+    def test_exam_caps_the_gap(self):
+        e = self.log(("2026-12-01", True), ("2026-12-04", True), ("2026-12-11", True))  # box 4: 14 days
+        s = srs.replay(e, exam=self.D("2026-12-20"))[("closures", "late binding")]
+        self.assertEqual(s["due"].isoformat(), "2026-12-19")
+        s = srs.replay(e, exam=self.D("2027-03-01"))[("closures", "late binding")]
+        self.assertEqual(s["due"].isoformat(), "2026-12-25")
+
+    def test_new_concepts_follow_the_exam_date(self):
+        cfg = srs.settings({"exam_date": "2027-01-01"})  # cutoff 3 days before: 2026-12-29
+        today = self.D("2026-12-09")  # 20 days to the cutoff
+        self.assertEqual(srs.new_quota(cfg, 60, 0, today), 3)
+        self.assertEqual(srs.new_quota(cfg, 55, 5, today), 3)  # a big day keeps today's quota from shrinking
+        self.assertEqual(srs.new_quota(cfg, 55, 0, self.D("2026-12-10")), 3)  # ...and tomorrow spreads the rest
+        self.assertEqual(srs.new_quota(cfg, 30, 0, self.D("2026-12-29")), 0)
+        self.assertEqual(srs.new_quota(srs.settings({}), 60, 0, today), 5)
+        self.assertEqual(srs.settings({"exam": {"date": "2027-02-03"}})["exam_date"].isoformat(), "2027-02-03")
+        self.assertEqual(srs.settings({"review": {"algorithm": "nope", "new_per_day": -1}})["algorithm"], "leitner")
+        self.assertEqual(srs.validate_settings({"exam_date": "soon", "review": {"algorithm": "x", "round_size": 0}}),
+                         ["exam_date 'soon' must be YYYY-MM-DD", "review.algorithm must be one of leitner, sm2, fsrs",
+                          "review.round_size must be a whole number ≥ 1"])
+
+    def test_plan_orders_and_pauses(self):
+        concepts = [{"area": "a", "name": n, "status": st, "attempts": at, "correct": co, "order": i}
+                    for i, (n, st, at, co) in enumerate([("x", "solved", 2, 2), ("y", "open", 1, 0), ("z", "solved", 1, 1),
+                                                         ("n1", "untested", 0, 0), ("n2", "untested", 0, 0)])]
+        concepts.append({"area": "ex", "name": "skip", "status": "untested", "attempts": 0, "correct": 0,
+                         "excluded": True, "order": 9})
+        log = (self.log(("2026-12-01", True), area="a", concept="x") + self.log(("2026-12-01", False), area="a", concept="y")
+               + self.log(("2026-12-05", True), area="a", concept="z"))
+        cfg = srs.settings({"review": {"new_per_day": 1}})
+        pl = srs.plan(concepts, log, cfg, self.D("2026-12-04"))
+        # x due 12-04 (box 2 = 3 days), y due 12-02 (2 days overdue, open) -> y first; z not due
+        self.assertEqual([i["concept"] for i in pl["due"]], ["y", "x"])
+        self.assertEqual([i["concept"] for i in pl["new"]], ["n1", "n2"])
+        self.assertEqual((pl["new_left"], pl["overdue"]), (1, 1))
+        self.assertEqual([i["concept"] for i in pl["later"]], ["z"])
+        cfg["round_size"] = 1  # 2 due > 2 * 1? no; 3 due would be
+        self.assertFalse(srs.plan(concepts, log, cfg, self.D("2026-12-04"))["paused"])
+        self.assertTrue(srs.plan(concepts, log, cfg, self.D("2026-12-09"))["paused"])
+        self.assertEqual(srs.plan(concepts, log, cfg, self.D("2026-12-09"))["new_left"], 0)
+
+
+class ReviewLogTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.v = make_vault(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_record_logs_and_backfills_once(self):
+        # an older vault: a tracker row from before the log existed
+        self.v.record([{"area": "closures", "concept": "nonlocal", "correct": True}], today="2026-11-20")
+        self.v.review_log.unlink()
+        self.assertEqual([e["concept"] for e in self.v.review_entries()], ["nonlocal"])  # read as if backfilled
+        self.assertFalse(self.v.review_log.exists())  # but nothing written by reading
+        self.v.record([{"area": "binary-data", "concept": "endianness", "correct": False,
+                        "confusion": "c", "key_point": "k"}], today="2026-11-24")
+        entries, problems = srs.read_log(self.v.review_log)
+        self.assertEqual(problems, [])
+        self.assertEqual([(e["date"], e["concept"], e["correct"]) for e in entries],
+                         [("2026-11-20", "nonlocal", True), ("2026-11-24", "endianness", False)])
+        self.assertEqual(self.v.check()[0], [])
+
+    def test_rename_and_orphans(self):
+        self.v.record([{"area": "closures", "concept": "late binding", "correct": True}], today="2026-11-20")
+        text = self.v.concept_path("closures").read_text().replace("| late binding |", "| late-binding lookup |")
+        self.v.concept_path("closures").write_text(text)
+        self.v.recompute()
+        self.assertTrue(any("'late binding' is not in concepts/closures.md" in w for w in self.v.check()[1]))
+        self.assertEqual(self.v.rename_reviews("closures", "Late Binding", "late-binding lookup"), 1)
+        self.v.recompute()
+        self.assertFalse(any(".reviews.jsonl" in w for w in self.v.check()[1]))
+
+    def test_dashboard_reviews_section(self):
+        m = json.loads(self.v.manifest_path.read_text())
+        m["exam_date"] = "2099-01-01"
+        self.v.write_manifest(m)
+        self.v.record([{"area": "closures", "concept": "late binding", "correct": True}], today="2026-11-20")
+        dash = self.v.dashboard.read_text()
+        self.assertIn("## Reviews", dash)
+        self.assertIn("| Closures | 1 | 0 |", dash)  # due long ago
+        self.assertIsNotNone(sv.dashboard_date(dash))
+        self.assertEqual(self.v.check()[0], [])
+        # a dashboard written on an earlier day still checks out against that day
+        old = self.v.render_dashboard(today=srs.date(2026, 11, 21))
+        self.v.dashboard.write_text(old)
+        self.assertEqual(self.v.check()[0], [])
+        self.assertIn("| Closures | 0 | 1 |", old)  # due 11-23: within the next 7 days
+        m["review"] = {"algorithm": "anki"}
+        self.v.write_manifest(m)
+        self.assertTrue(any("review.algorithm" in e for e in self.v.check()[0]))
+
+    def test_excluded_and_bad_lines(self):
+        self.v.review_log.write_text('{"date": "2026-11-20", "area": "closures", "concept": "x", "correct": true}\nnot json\n')
+        entries, problems = srs.read_log(self.v.review_log)
+        self.assertEqual((len(entries), problems), (1, ["line 2: not a review entry"]))
+        self.assertTrue(any("line 2" in e for e in self.v.check()[0]))
+
+
+class DueRoundTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        v = make_vault(self.tmp.name)
+        v.put_bank("closures", {"questions": [
+            {"id": "c-1", "type": "single", "concept": "late binding", "prompt": "p", "options": ["a", "b"], "answer": 0},
+            {"id": "c-2", "type": "single", "concept": "Late Binding", "prompt": "q", "options": ["a", "b"], "answer": 1},
+            {"id": "c-3", "type": "single", "concept": "nonlocal", "prompt": "r", "options": ["a", "b"], "answer": 1}]})
+        rows = "| late binding | 0 | 0 | - | untested |\n| nonlocal | 0 | 0 | - | untested |\n| cells | 0 | 0 | - | untested |\n"
+        p = v.concept_path("closures")
+        head = sv.table_head(sv.labels("en"))
+        p.write_text(p.read_text().replace(head + "\n", head + "\n" + rows, 1))
+        m = json.loads(v.manifest_path.read_text())
+        m["review"] = {"new_per_day": 2}
+        v.write_manifest(m)
+        v.recompute()
+        self.app = server.App(v.path)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_due_round_and_keep_going(self):
+        self.assertEqual(len(self.app.v.concepts("closures")[0]), 3)
+        d = self.app.due()
+        self.assertEqual((d["due"], d["new_today"], d["untested"], d["more"]), (0, 2, 3, 1))
+        self.assertEqual(d["need_question"], [])  # the first two new ones both have bank questions
+        r = self.app.due_round("due")
+        self.assertEqual(r["due_mode"], "due")
+        self.assertEqual(sorted(q["concept"].lower() for q in r["questions"]), ["late binding", "nonlocal"])
+        # answer them (one wrong): both leave today's plan, the wrong one comes back tomorrow
+        answers = [{"n": i + 1, "id": q["id"], "area": "closures", "concept": q["concept"], "type": "single",
+                    "choice": 0, "choice_text": q["options"][0], "answer": q["answer"], "correct": q["concept"] == "nonlocal"}
+                   for i, q in enumerate(r["questions"])]
+        self.app.save_results({"round_id": r["id"], "source": "bank", "answers": answers})
+        d = self.app.due()
+        self.assertEqual((d["due"], d["new_today"], d["untested"]), (0, 0, 1))
+        self.assertEqual(self.app.due_round("due")["questions"], [])
+        more = self.app.due_round("more")  # "cells" has no bank question; reviewed today are not early-reviewed
+        self.assertEqual(more["questions"], [])
+        self.assertEqual(self.app.v.check()[0], [])
+
+    def test_concepts_without_a_question_are_listed(self):
+        m = json.loads(self.app.v.manifest_path.read_text())
+        m["review"] = {"new_per_day": 3}
+        self.app.v.write_manifest(m)
+        self.assertEqual(self.app.due()["need_question"], [{"area": "closures", "concept": "cells"}])
 
 
 class HTTPSecurityTests(unittest.TestCase):

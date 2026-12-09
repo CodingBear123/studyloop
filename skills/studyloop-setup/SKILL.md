@@ -48,7 +48,8 @@ files in. Never delete or rewrite tracking data (`concepts/`, `question-bank/res
    otherwise.
 2. If there are old exams, analyse them: question types, points, which topics come up, repeats across years.
    This becomes `00-Dashboard/Exam Blueprint.md` (template in `references/templates.md`).
-3. Ask for exam date, length and format if the user knows them (they go into the manifest's `exam`).
+3. Ask for exam date, length and format if the user knows them (they go into the manifest's `exam`; the date also
+   into `exam_date`).
 
 ### 3. Areas
 
@@ -60,7 +61,9 @@ python3 TOOL init VAULT --subject "Software Construction" --scope "..." \
   --area "01-Objects-and-Classes=Objects and Classes" --area "02-Testing=Testing" ...
 ```
 
-This writes `studyvault.json`, the folders, empty trackers, empty banks and the dashboard. Add `exam` and
+This writes `studyvault.json`, the folders, empty trackers, empty banks and the dashboard. Add `exam`,
+`"exam_date": "YYYY-MM-DD"` (it paces spaced repetition: how many new concepts a day, and that every concept comes
+back before the exam), optionally `"review": {"algorithm": "leitner" | "sm2" | "fsrs"}` (default Leitner) and
 extra folders (e.g. `11-Past-Exams`) to the manifest by hand afterwards. Pass `--language de` for German
 material (German structure words in trackers and dashboard).
 

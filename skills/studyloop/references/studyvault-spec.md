@@ -10,6 +10,7 @@ StudyVault/
 ├── Learning Dashboard.md        GENERATED from concepts/ by `studyvault.py recompute`
 ├── tasks.json                   to-do list / study plan shown on the page (optional)
 ├── .chats/<id>.json             Ask threads saved by the page (hidden from Obsidian)
+├── .reviews.jsonl               spaced-repetition log, one line per graded concept (hidden from Obsidian)
 ├── .rounds/<round_id>.json      submitted rounds as the page showed them, so they can be reopened
 ├── 00-Dashboard/                MOC, Quick Reference, Exam Traps, Exam Blueprint (optional)
 ├── 01-<Area-Folder>/            notes for one area + one "<NN> Practice - <Title>.md"
@@ -31,6 +32,8 @@ StudyVault/
   "subject": "Software Construction",
   "language": "en",
   "exam": {"date": "2027-01-20", "duration_min": 90, "format": "single choice + Kprim + open answers"},
+  "exam_date": "2027-01-20",
+  "review": {"algorithm": "leitner", "new_per_day": 5, "new_cutoff_days": 3, "round_size": 10},
   "scope": "The HS26 session slides define the scope. Old exams are style references only.",
   "areas": [
     {"slug": "objects-and-classes", "title": "Objects and Classes", "folder": "01-Objects-and-Classes"},
@@ -49,6 +52,8 @@ StudyVault/
 | `areas[].excluded` | optional: tracked but not on the exam; /studyloop skips it, weakest/strongest ignore it |
 | `extra_folders` | every other `NN-` folder (dashboard, past exams) |
 | `exam`, `scope` | optional, free text; /studyloop reads them to plan and to stay in scope |
+| `exam_date` | optional, `YYYY-MM-DD`; paces spaced repetition (below). Without it, `exam.date` is used when `exam` is an object |
+| `review` | optional: `algorithm` (`leitner` default, `sm2`, `fsrs`), `new_per_day` (5; used without an exam date), `new_cutoff_days` (3), `round_size` (10) |
 
 Adding an area = add it to `areas`, create the folder, then `studyvault.py migrate VAULT --write` (it keeps
 the manifest and creates the missing tracker and bank files). Never rename a slug that has tracking data.
@@ -105,10 +110,37 @@ heading and bullet labels, and the dashboard's headings and levels. German track
 Generated. One row per manifest area, in manifest order: solved, open, rate, level, `[[concepts/<slug>]]`;
 then a total row and Stats (total questions, solved share, unresolved and resolved concepts, weakest and
 strongest area). Rate = solved / (solved + open) concepts, i.e. the share of tested concepts that were right on
-their last attempt; untested concepts don't count. Levels: Weak 0–39% · Fair 40–69% · Good 70–89% · Mastered 90–100% · Unmeasured.
+their last attempt; untested concepts don't count. A Reviews section follows: "As of <date>", the algorithm,
+new concepts today, overdue count, days to the exam, and per area the concepts due today and in the next 7 days
+(`check` compares it as of the date it was written for). Levels: Weak 0–39% · Fair 40–69% · Good 70–89% · Mastered 90–100% · Unmeasured.
 Status words in a German vault (`"language": "de"`): `offen`, `gelöst`, `neu`. Older vaults used 🔴 🟢 ⚪ and
 🟥 🟨 🟩 🟦 ⬜; they still parse, and `recompute` rewrites them as words.
 Anything you write in it is overwritten by the next `recompute`; put notes in `00-Dashboard/` instead.
+
+## Spaced repetition: `.reviews.jsonl`
+
+Concepts (tracker rows), not single questions, are scheduled. Every answer that goes through `record` (Claude's
+rounds, page rounds, exam simulations, open answers graded on the page) adds one line to `StudyVault/.reviews.jsonl`:
+`{"date": "2026-12-09", "area": "persistence", "concept": "naive save aliasing", "correct": false}`. The log is
+only appended to; due dates are worked out by replaying it through the vault's `review.algorithm` (`app/srs.py`),
+so switching algorithms loses nothing. A review is right or wrong only (wrong = Again, right = Good).
+
+- **Leitner** (default): boxes 1–5 with gaps of 1, 3, 7, 14, 30 days; right moves up a box, wrong back to box 1.
+- **SM-2**: ease factor per concept (Again = quality 1, Good = 4).
+- **FSRS**: FSRS-4.5 with its published default weights, aiming at 90% recall.
+- **Exam date**: no gap runs past the day before the exam. New concepts per day = untested concepts left ÷ days
+  until `new_cutoff_days` before the exam, recalculated every day (so a big day means fewer later and a missed day
+  a few more); none after the cutoff. Without an exam date: `new_per_day`.
+- **Due round**: due concepts, most overdue and weakest first, then today's new concepts (tracker order). New
+  concepts pause while more than 2 × `round_size` reviews are due. **Keep going**: more new concepts, then early
+  reviews (soonest due first). Concepts in `excluded` areas never come due; their answers are still logged.
+- A vault without a log reads as if filled from its dated `results/` answers plus one entry per tested tracker row
+  on its Last Tested date (right if solved); the first `record` writes that out. `studyvault.py reviews VAULT
+  --backfill` does it on demand.
+- Names match ignoring case. After renaming a concept in a tracker, run `studyvault.py reviews VAULT --rename
+  AREA "old" "new"`, or its history is lost; `check` warns about log entries that match no tracker row.
+- `studyvault.py reviews VAULT [--more]` prints today's due concepts, today's new ones and (with `--more`) what
+  "Keep going" would bring next. `status` has the same numbers under `reviews`.
 
 ## Question bank, rounds, results
 
@@ -127,7 +159,7 @@ Errors (exit code 1):
   and custom)
 - a custom question whose widget file is missing; a widget that breaks its contract (network, external scripts or
   URLs, storage, reaching into the page, over 100 KB, never calls `studyloop.onInit`/`studyloop.answer`)
-- invalid results JSON or `tasks.json`
+- invalid results JSON or `tasks.json`; a bad `exam_date` or `review` setting; malformed `.reviews.jsonl` lines
 - `Learning Dashboard.md` missing or different from what `recompute` would write
 
 Warnings:
@@ -137,3 +169,4 @@ Warnings:
   handling, or their own `postMessage`; malformed `.chats/` threads
 - broken `[[wiki links]]` (code and dot folders are ignored; vault-root paths like `HS26/X/StudyVault/…` resolve)
 - error notes without a table row
+- `.reviews.jsonl` entries whose concept is in no tracker (renamed without `reviews --rename`)

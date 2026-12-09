@@ -33,7 +33,7 @@ It finds vaults at startup, so restart it after creating one. Port taken → it'
 
 API (all take `?vault=<id>`): `GET /api/vaults`, `GET /api/areas`, `GET /api/progress`,
 `GET|PUT /api/tasks`, `GET|PUT /api/bank/<area>`, `GET /api/round?id=current`,
-`GET /api/round?area=a,b&n=4&types=single`, `POST /api/results` (with `"page": {"round", "answers"}`, kept in
+`GET /api/round?area=a,b&n=4&types=single`, `GET /api/round?due=due|more[&n=]`, `GET /api/due`, `POST /api/results` (with `"page": {"round", "answers"}`, kept in
 `.rounds/`), `GET /api/review?id=<round_id>` (`{"round", "answers", "results"}`), `GET /api/reviews` (the latest
 reopenable rounds), `POST /api/grade-open`, `GET /api/notes`
 (the note tree), `GET /api/note?path=`, `GET /api/asset?path=` (embedded images), `POST /api/note-ref`
@@ -138,6 +138,16 @@ items, the question is not shuffled.
   `"recorded"` and record those with the `round_id`.
 - Fallback paste string: `STUDY round=<id> | 1=B | 2="free text" | 3=AC | 4=TFFT | 5="7,7"` (`-` = no answer;
   multi lists the letters, Kprim gives T/F per statement, numbers come quoted as typed, custom gives its summary quoted).
+
+## Due rounds (spaced repetition)
+
+The Quiz tab's **Due today** block shows today's due and new concepts, the overdue count and the days to the exam
+(`GET /api/due`). **Start due round** asks one bank question per concept, the one asked longest ago, most overdue
+and weakest first, then today's new concepts (`GET /api/round?due=due`, up to `review.round_size`). **Keep going**
+(`?due=more`) brings the next new concepts, then early reviews. Due concepts with no bank question are listed
+under "ask Claude in /studyloop". Answers are graded and recorded like any bank round, and each one goes into
+`.reviews.jsonl`. The Progress tab lists every tested concept with its next review date (`schedule` and `reviews`
+in `GET /api/progress`).
 
 ## Bank practice rounds
 
