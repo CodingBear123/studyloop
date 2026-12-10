@@ -899,6 +899,22 @@ class HTTPSecurityTests(unittest.TestCase):
         self.assertEqual(self.req("POST", "/api/note-ref", '{"area": "closures", "question": {}}', ok)[0], 200)
         self.assertEqual(self.req("PUT", "/api/tasks?vault=Course", '{"tasks": []}', ok)[0], 200)
 
+    def test_page_load_restarts_a_server_whose_code_changed(self):
+        restarts = []
+        old_stamp, old_restart = server.CODE_STAMP, server.up.restart_later
+        server.up.restart_later = restarts.append
+        try:
+            server.CODE_STAMP = [("server.py", 0)]  # as if server.py was edited after the server started
+            status, body = self.req("GET", "/")
+            self.assertEqual((status, restarts), (503, [self.srv]))
+            self.assertIn(b"Restarting", body)
+            self.assertEqual(self.req("GET", "/api/vaults")[0], 200)  # the API keeps answering meanwhile
+            server.CODE_STAMP = server.code_stamp()
+            self.assertEqual(self.req("GET", "/")[0], 200)
+            self.assertEqual(len(restarts), 1)
+        finally:
+            server.CODE_STAMP, server.up.restart_later = old_stamp, old_restart
+
     def test_app_files(self):
         # what makes it installable: manifest, service worker, icons
         for path, ctype in (("/manifest.webmanifest", "application/manifest+json"), ("/sw.js", "text/javascript"),

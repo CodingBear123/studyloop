@@ -44,7 +44,8 @@ reopenable rounds), `POST /api/grade-open`, `GET /api/notes`
 `~/.config/studyloop/prefs.json` or `STUDY_PREFS`, inlined into the page so the theme is right before first
 paint), `GET /api/update` (`?check` skips the hourly cache: is GitHub
 ahead of this git checkout), `POST /api/update` (`git pull --ff-only`, re-copy Windows skill copies, restart),
-`POST /api/restart` (`launch.py --restart` after editing the app's Python files). Static: `/fonts/*.woff2`,
+`POST /api/restart` (`launch.py --restart` after editing the app's Python files; loading the page also restarts a
+server whose Python files changed since it started, since the page is read from disk and the API is not). Static: `/fonts/*.woff2`,
 `/icons/*.png`, `/manifest.webmanifest` and `/sw.js` (the page is an installable app; the service worker caches
 fonts and icons and shows a "Studyloop isn't running" page when the server is down).
 

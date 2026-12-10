@@ -32,6 +32,16 @@ import srs  # noqa: E402
 import studyvault as sv  # noqa: E402
 import updater as up  # noqa: E402
 
+def code_stamp():
+    """The app's Python files and when each last changed: differs from CODE_STAMP once the code was edited or
+    updated while this server kept running."""
+    return sorted((p.name, p.stat().st_mtime_ns) for p in HERE.glob("*.py"))
+
+
+CODE_STAMP = code_stamp()  # taken at start; a restart (execv) takes it again
+RESTARTING_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="1">
+<title>Studyloop</title></head><body style="font: 16px system-ui, sans-serif; padding: 2rem">
+<p>Studyloop was updated. Restarting&hellip;</p></body></html>"""
 FONT_NAMES = {p.name for p in (HERE / "fonts").glob("*.woff2")}
 ICON_NAMES = {p.name for p in (HERE / "icons").glob("*.png")}
 # installable app: manifest and service worker sit next to index.html
@@ -760,6 +770,9 @@ def make_handler(vaults):
             p = url.path
             try:
                 if method == "GET" and p in ("/", "/index.html"):
+                    if code_stamp() != CODE_STAMP:  # the page is read from disk, the API isn't: restart first
+                        self.send(503, RESTARTING_HTML.encode(), "text/html")
+                        return up.restart_later(self.server)
                     return self.send(200, index_html(), "text/html")
                 if method == "GET" and p.startswith("/fonts/"):
                     name = p.rsplit("/", 1)[-1]

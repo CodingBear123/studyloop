@@ -85,7 +85,7 @@ else (Python 3.9+, and `pdftotext` for reading PDF slides) and offers to set it 
    PC", click **More info → Run anyway**.
 3. Follow the window. It installs Python with winget if it's missing.
 
-**Terminal, one line** (only while the repository is public)
+**Terminal, one line**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/CodingBear123/studyloop/main/install.sh | sh
