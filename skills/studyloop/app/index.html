@@ -289,6 +289,9 @@ pre code, pre code.hljs { display: block; padding: 12px 16px; background: transp
 .graded.is-wrong { border-left-color: var(--bad); background: var(--bad-soft); }
 .graded.is-wrong strong:first-child { color: var(--bad); }
 .graded p { margin: 4px 0 0; }
+.graded .undo { margin-left: 8px; padding: 2px 4px; border: 0; background: none; font: inherit; font-size: .875rem; color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; border-radius: 4px; }
+.graded .undo:hover { color: var(--ink); }
+.graded .undo:disabled { opacity: .5; cursor: default; }
 .spin { width: 14px; height: 14px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .submit-bar { position: sticky; bottom: 0; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 16px 0 20px; background: linear-gradient(transparent, var(--bg) 40%); }
@@ -752,7 +755,7 @@ const DE = {
   "Your answer (Tab inserts 4 spaces)": "Deine Antwort (Tab fügt 4 Leerzeichen ein)",
   "Correct": "Richtig", "Skipped": "Übersprungen", "Not quite": "Nicht ganz", "answer": "Lösung", "Model answer": "Musterlösung", "Right": "Richtig",
   "that isn't a number": "das ist keine Zahl", "full points": "volle Punktzahl", "half points": "halbe Punktzahl", "no points": "keine Punkte",
-  "your call": "selbst bewertet", "I had it": "Hatte ich", "I missed it": "Hatte ich nicht",
+  "your call": "selbst bewertet", "Undo": "Rückgängig", "Take this grade back out of your tracker and grade again": "Bewertung aus dem Tracker zurücknehmen und neu bewerten", "I had it": "Hatte ich", "I missed it": "Hatte ich nicht",
   "Compare your answer with the model answer, or let Claude check it. Either way it goes into your concept tracker.": "Vergleich deine Antwort mit der Musterlösung oder lass Claude sie prüfen. So oder so kommt sie in deinen Konzept-Tracker.",
   "Compare your answer with the model answer. Either way it goes into your concept tracker.": "Vergleich deine Antwort mit der Musterlösung. So oder so kommt sie in deinen Konzept-Tracker.",
   "Sent": "Gesendet", "Start it again (": "Starte ihn neu (", "), then save. Your answers stay on this page.": ") und speichere dann. Deine Antworten bleiben auf dieser Seite.",
@@ -1759,6 +1762,7 @@ function renderRound() {
     const c = $("#copy"); if (c) c.onclick = () => navigator.clipboard.writeText(pasteString()).then(() => toast("Copied"));
     const rt = $("#retry"); if (rt) rt.onclick = async () => { rt.disabled = true; await saveSubmitted(); rerender(); };
     app.querySelectorAll("[data-grade]").forEach(b => b.onclick = () => gradeOpen(+b.dataset.q, b.dataset.grade));
+    app.querySelectorAll("[data-ungrade]").forEach(b => b.onclick = () => ungradeOpen(+b.dataset.ungrade));
     mountWidgets(app, round.questions, true, null);
     wireAsks(app);
     $("#again").onclick = async () => {
@@ -1848,7 +1852,8 @@ function gradeBox(q, i) {
   if (!sa || round.source !== "bank" || submitted.saveError || !q.model_answer || !(sa.text || "").trim()) return "";
   if (sa.recorded) {
     const by = tr(sa.graded_by === "claude" ? `checked by ${whoName(sa.graded_model || "")}` : "your call");
-    return `<div class="graded ${sa.correct ? "is-right" : "is-wrong"}"><strong>${sa.correct ? say("Right", "You had it") : say("Not quite", "Not this time")}</strong> · ${by}${sa.feedback ? `<p>${inline(sa.feedback)}</p>` : ""}</div>`;
+    return `<div class="graded ${sa.correct ? "is-right" : "is-wrong"}"><strong>${sa.correct ? say("Right", "You had it") : say("Not quite", "Not this time")}</strong> · ${by}
+      <button class="undo" data-ungrade="${i}" ${sa._busy ? "disabled" : ""} title="${esc(tr("Take this grade back out of your tracker and grade again"))}">${tr("Undo")}</button>${sa.feedback ? `<p>${inline(sa.feedback)}</p>` : ""}${sa._err ? `<p class="small"><span class="err">${esc(sa._err)}</span></p>` : ""}</div>`;
   }
   if (sa._busy) return `<div class="selfgrade" aria-live="polite"><span class="spin" aria-hidden="true"></span><span class="meta">${esc(whoName(currentModel()))} is reading your answer…</span></div>`;
   return `<div class="selfgrade"><p class="meta">${claudeCheck ? ai("Compare your answer with the model answer, or let {ai} check it. Either way it goes into your concept tracker.") : "Compare your answer with the model answer. Either way it goes into your concept tracker."}</p>
@@ -1865,6 +1870,19 @@ async function gradeOpen(i, how) {
     const r = await api("/api/grade-open", { method: "POST", body: JSON.stringify({ round_id: round.id, n: sa.n, mode: how === "claude" ? "claude" : "self", correct: how === "right", model: currentModel() }) });
     Object.assign(sa, { correct: r.correct, recorded: true, graded_by: how === "claude" ? "claude" : "self", feedback: r.feedback || "" });
     if (how === "claude") sa.graded_model = currentModel();
+    submitted.tracked = r.tracked;
+    await loadProgress();
+  } catch (e) { sa._err = e.message; }
+  sa._busy = false; rerender();
+}
+async function ungradeOpen(i) {
+  const sa = submitted.answers[i];
+  if (sa._busy || !sa.recorded) return;
+  sa._err = null; sa._busy = true; rerender();
+  try {
+    const r = await api("/api/ungrade", { method: "POST", body: JSON.stringify({ round_id: round.id, n: sa.n }) });
+    for (const k of ["recorded", "graded_by", "graded_model", "feedback"]) delete sa[k];
+    sa.correct = null;
     submitted.tracked = r.tracked;
     await loadProgress();
   } catch (e) { sa._err = e.message; }

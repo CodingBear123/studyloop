@@ -18,7 +18,7 @@ import re
 import shutil
 import sys
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -520,6 +520,40 @@ class App:
         data["tracked"] = open_left == 0
         data["tracked_count"] = len(graded)
 
+    def save_result(self, res_dir, rid, res):
+        res["tracked"] = not any(needs_grade(x) for x in res.get("answers", []))
+        sv.write_json(res_dir / f"{rid}.json", res)
+        latest = sv.load_json(res_dir / "latest.json")
+        if isinstance(latest, dict) and latest.get("round_id") == rid:
+            sv.write_json(res_dir / "latest.json", res)
+
+    def ungrade(self, data):
+        """Take back the grade of one open answer (a misclick): the tracker row, error note and review-log
+        line go back to how they were, and the answer can be graded again.
+
+        data: {"round_id", "n"}"""
+        rid = data.get("round_id") or ""
+        if not sv.ID_RE.match(rid):
+            raise ValueError("bad round id")
+        res_dir = self.v.bank_dir / "results"
+        res = sv.load_json(res_dir / f"{rid}.json")
+        if not isinstance(res, dict):
+            raise ValueError("this round wasn't saved")
+        a = next((x for x in res.get("answers", []) if x.get("n") == data.get("n")
+                  and x.get("type") in ("open", "custom")), None)
+        if a is None or not a.get("recorded") or a.get("graded_by") not in ("self", "claude"):
+            raise ValueError("that answer has no grade to take back")
+        undo = a.get("undo")
+        if undo:
+            self.v.unrecord(undo["entry"], undo["before"])
+        elif (a.get("concept") or "").strip() and self.v.area(a.get("area") or ""):
+            raise ValueError("this grade was saved before grades could be taken back; fix it in the chat with Claude")
+        for k in ("recorded", "graded_by", "graded_model", "feedback", "undo"):
+            a.pop(k, None)
+        a["correct"] = None
+        self.save_result(res_dir, rid, res)
+        return {"tracked": res["tracked"]}
+
     def grade_open(self, data):
         """Grade one open answer of a saved bank round, record it, and update the results file.
 
@@ -560,6 +594,9 @@ class App:
         concept = (a.get("concept") or "").strip()
         if concept and self.v.area(area):
             wrote = text.strip().replace("\n", " ")[:120]
+            a["undo"] = {"before": self.v.snapshot(area, concept),
+                         "entry": {"date": date.today().isoformat(), "area": area,
+                                   "concept": sv.clean_cell(concept), "correct": verdict["correct"]}}
             self.v.record([{
                 "area": area, "concept": concept, "correct": verdict["correct"],
                 "confusion": verdict.get("confusion") or (f"wrote `{wrote}` in a practice round." if wrote
@@ -572,11 +609,7 @@ class App:
             a["graded_model"] = pick_model(data.get("model"))
         if verdict.get("feedback"):
             a["feedback"] = verdict["feedback"]
-        res["tracked"] = not any(needs_grade(x) for x in res.get("answers", []))
-        sv.write_json(res_dir / f"{rid}.json", res)
-        latest = sv.load_json(res_dir / "latest.json")
-        if isinstance(latest, dict) and latest.get("round_id") == rid:
-            sv.write_json(res_dir / "latest.json", res)
+        self.save_result(res_dir, rid, res)
         return {"correct": verdict["correct"], "feedback": verdict.get("feedback", ""), "tracked": res["tracked"],
                 "recorded": bool(concept)}
 
@@ -883,6 +916,8 @@ def make_handler(vaults):
                                            "tracked_count": data.get("tracked_count", 0)})
                 if method == "POST" and p == "/api/grade-open":
                     return self.send(200, app.grade_open(self.body()))
+                if method == "POST" and p == "/api/ungrade":
+                    return self.send(200, app.ungrade(self.body()))
                 return self.send(404, {"error": "not found"})
             except ValueError as e:
                 return self.send(400, {"error": str(e)})

@@ -351,6 +351,60 @@ class ServerTests(unittest.TestCase):
                          server.pick_model(None))
         self.assertEqual(self.app.v.concepts("closures")[0][0]["status"], "solved")
 
+    def test_a_misclicked_grade_can_be_taken_back(self):
+        v = self.app.v
+        v.put_bank("closures", {"questions": [
+            {"id": "c-2", "type": "open", "concept": "cell objects", "prompt": "What is a cell?",
+             "model_answer": "a shared box", "explanation": "cells hold free variables"}]})
+        v.record([{"area": "closures", "concept": "cell objects", "correct": False,
+                   "confusion": "thought it was a copy", "key_point": "it is shared"}], today="2026-11-20")
+        tracker, log = v.concept_path("closures"), v.review_log
+        before = (tracker.read_text(), log.read_text())
+
+        def answer(rid):
+            self.app.save_results({"round_id": rid, "source": "bank", "answers": [
+                {"n": 1, "id": "c-2", "area": "closures", "concept": "cell objects", "type": "open",
+                 "text": "a shared box", "correct": None}]})
+
+        rid = "bank-20261124-000004"
+        answer(rid)
+        self.app.grade_open({"round_id": rid, "n": 1, "mode": "self", "correct": False})  # the misclick
+        self.assertIn("a shared box", v.concepts("closures")[1]["cell objects"])
+        r = self.app.ungrade({"round_id": rid, "n": 1})
+        self.assertFalse(r["tracked"])
+        self.assertEqual((tracker.read_text(), log.read_text()), before)  # row, old note and log all back
+        a = sv.load_json(v.bank_dir / "results" / f"{rid}.json")["answers"][0]
+        self.assertEqual((a["correct"], "recorded" in a, "undo" in a), (None, False, False))
+        with self.assertRaises(ValueError):  # nothing left to take back
+            self.app.ungrade({"round_id": rid, "n": 1})
+        r = self.app.grade_open({"round_id": rid, "n": 1, "mode": "self", "correct": True})  # graded again
+        row = v.concepts("closures")[0][0]
+        self.assertEqual((row["attempts"], row["correct"], row["status"]), (2, 1, "solved"))
+        self.assertEqual(v.check()[0], [])
+
+        # with a later answer on the same concept, only the counts go back
+        rid2 = "bank-20261124-000005"
+        answer(rid2)
+        self.app.grade_open({"round_id": rid2, "n": 1, "mode": "self", "correct": True})
+        self.app.ungrade({"round_id": rid, "n": 1})
+        row = v.concepts("closures")[0][0]
+        self.assertEqual((row["attempts"], row["correct"], row["status"]), (2, 1, "solved"))
+        self.assertEqual(len(srs.read_log(log)[0]), 2)
+
+    def test_taking_back_the_first_grade_removes_the_row(self):
+        v = self.app.v
+        v.put_bank("closures", {"questions": [
+            {"id": "c-2", "type": "open", "concept": "brand new", "prompt": "p", "model_answer": "m"}]})
+        before = v.concept_path("closures").read_text()
+        rid = "bank-20261124-000006"
+        self.app.save_results({"round_id": rid, "source": "bank", "answers": [
+            {"n": 1, "id": "c-2", "area": "closures", "concept": "brand new", "type": "open", "text": "x"}]})
+        self.app.grade_open({"round_id": rid, "n": 1, "mode": "self", "correct": False})
+        self.app.ungrade({"round_id": rid, "n": 1})
+        self.assertEqual(v.concept_path("closures").read_text(), before)
+        self.assertEqual(srs.read_log(v.review_log)[0], [])
+        self.assertEqual(v.check()[0], [])
+
     def test_custom_answers_track_or_wait_for_grading(self):
         v = self.app.v
         v.widget_dir.mkdir(parents=True, exist_ok=True)

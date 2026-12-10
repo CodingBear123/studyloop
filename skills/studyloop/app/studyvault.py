@@ -618,6 +618,72 @@ class Vault:
             self.mark_tracked(round_id, len(answers))
         return self.recompute()
 
+    def snapshot(self, slug, concept):
+        """A concept's tracker row and error note as they are now, so a grade recorded next can be undone."""
+        p = self.concept_path(slug)
+        text = p.read_text(encoding="utf-8") if p.exists() else ""
+        table, _, notes_part = split_notes(text)
+        name = clean_cell(concept).lower()
+        row = next((m[0] for m in ROW_RE.finditer(table) if m[1].strip().lower() == name), None)
+        note = next((m[0].rstrip("\n") for m in NOTE_RE.finditer(notes_part) if m[1].strip().lower() == name), None)
+        return {"row": row, "note": note}
+
+    def unrecord(self, entry, before):
+        """Undo one answer that record() applied: entry {date, area, concept, correct}, before = snapshot()
+        taken just before. With no later answer on that concept the row and note come back exactly;
+        otherwise only the counts go down. The matching review-log line is removed."""
+        slug, name, correct = entry["area"], clean_cell(entry["concept"]), bool(entry["correct"])
+        p = self.concept_path(slug)
+        text = p.read_text(encoding="utf-8") if p.exists() else ""
+        table, _, _ = split_notes(text)
+        hit = next((m for m in ROW_RE.finditer(table) if m[1].strip().lower() == name.lower()), None)
+        if hit is None or int(hit[2]) < 1:
+            raise ValueError(f"{name!r} isn't in the {slug} tracker any more")
+        att, cor = int(hit[2]) - 1, max(int(hit[3]) - int(correct), 0)
+        old = ROW_RE.match(before["row"]) if before.get("row") else None
+        latest = (int(old[2]), int(old[3])) == (att, cor) if old else att == 0  # no other answer since
+        if latest and old:
+            new_row = before["row"]
+        elif latest:
+            new_row = None
+        else:
+            new_row = f"| {hit[1].strip()} | {att} | {cor} | {hit[4]} | {hit[5]} |"
+        if new_row is None:  # the answer added the row: take the whole line out
+            end = hit.end() + 1 if text[hit.end():hit.end() + 1] == "\n" else hit.end()
+            text = text[:hit.start()] + text[end:]
+        else:
+            text = text[:hit.start()] + new_row + text[hit.end():]
+        if latest and not correct:  # the answer wrote the error note: put the old one back, or none
+            pat = re.compile(r"^\*\*" + re.escape(hit[1].strip()) + r"\*\*\s*\n(?:- .*\n?)+", re.M | re.I)
+            if before.get("note"):
+                text = pat.sub(lambda _: before["note"] + "\n", text, count=1)
+            else:
+                text = pat.sub("", text, count=1)
+                head_at = next((text.index(h) + len(h) for h in NOTES_HEADS if h in text), None)
+                if head_at is not None and not text[head_at:].strip():
+                    text = text[:head_at] + f"\n\n{labels(self.lang)['placeholder']}\n"
+                text = re.sub(r"\n{3,}", "\n\n", text)
+        write_text(p, restatus(text, self.lang))
+        self.drop_log_entry(entry)
+        return self.recompute()
+
+    def drop_log_entry(self, entry):
+        """Remove the last review-log line that matches entry exactly; other lines stay as they are."""
+        if not self.review_log.exists():
+            return False
+        lines = self.review_log.read_text(encoding="utf-8").splitlines(keepends=True)
+        want = {k: entry[k] for k in ("date", "area", "concept", "correct")}
+        want["concept"] = clean_cell(want["concept"])
+        for i in range(len(lines) - 1, -1, -1):
+            try:
+                if json.loads(lines[i]) == want:
+                    del lines[i]
+                    self.review_log.write_text("".join(lines), encoding="utf-8")
+                    return True
+            except ValueError:
+                continue
+        return False
+
     # ----- spaced repetition (srs.py) -----
 
     @property

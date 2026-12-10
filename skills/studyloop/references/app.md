@@ -35,7 +35,7 @@ API (all take `?vault=<id>`): `GET /api/vaults`, `GET /api/areas`, `GET /api/pro
 `GET|PUT /api/tasks`, `GET|PUT /api/bank/<area>`, `GET /api/round?id=current`,
 `GET /api/round?area=a,b&n=4&types=single`, `GET /api/round?due=due|more[&n=]`, `GET /api/due`, `POST /api/results` (with `"page": {"round", "answers"}`, kept in
 `.rounds/`), `GET /api/review?id=<round_id>` (`{"round", "answers", "results"}`), `GET /api/reviews` (the latest
-reopenable rounds), `POST /api/grade-open`, `GET /api/notes`
+reopenable rounds), `POST /api/grade-open`, `POST /api/ungrade`, `GET /api/notes`
 (the note tree), `GET /api/note?path=`, `GET /api/asset?path=` (embedded images), `POST /api/note-ref`
 (`{"area", "question"}` → the section that covers it), `POST /api/ask`, `GET /api/chats`,
 `GET /api/chat?source=ask|code&id=`, `POST /api/chat-delete` (`{"items": [{"source": "ask"|"code", "id"}]}` → `{"deleted", "errors"}`), `GET /api/widgets`,
@@ -165,7 +165,10 @@ model, whichever is picked). All three call `POST /api/grade-open {"round_id", "
 "correct", "model"}`, which records the concept (right or wrong, with an error note) and updates the results
 file; `mode: "claude"` means "by a model" and the answer gets `graded_model`. The check is one headless call
 through `llm.py` (no tools, empty working folder, no saved session), which takes a few seconds; nothing runs
-in the background. The button only shows when the server finds at least one provider (see below). Rounds Claude wrote are still graded in the
+in the background. The button only shows when the server finds at least one provider (see below).
+A grade can be taken back with **Undo** (a misclick, or a check the user disagrees with): `POST /api/ungrade
+{"round_id", "n"}` puts the tracker row, the error note and the review log back as they were before that grade
+(only the counts go down if the concept was answered again since) and the answer can be graded again. Rounds Claude wrote are still graded in the
 chat: the page has no model answers for them.
 
 ## Asking a model on the page
