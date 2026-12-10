@@ -28,6 +28,7 @@ Everything stays on your machine as plain Markdown and JSON. The vault also open
   - [`/studyloop`: get quizzed](#studyloop-get-quizzed)
   - [What you can say](#what-you-can-say)
 - [The study page](#the-study-page)
+  - [Custom exercises](#custom-exercises)
 - [The `studyloop` command](#the-studyloop-command)
 - [Updating](#updating)
 - [Your data](#your-data)
@@ -178,7 +179,8 @@ suggests a session, or you name one:
 **One round, step by step**
 
 1. Claude writes the round (usually 4 questions: single choice, multiple choice, true/false grids, numbers,
-   open answers) and gives you a link to the study page, or opens it.
+   open answers, or a [custom exercise](#custom-exercises) when the exam asks for something else) and gives
+   you a link to the study page, or opens it.
 2. You answer on the page and click **Submit answers**.
 3. You type **`done`** in Claude Code.
 4. Claude grades the round: a table of right and wrong, then a short explanation for each miss with the note
@@ -254,6 +256,28 @@ one, otherwise Chrome, Edge or Brave in app mode. To install it, open http://127
 Edge and choose **Install Studyloop** in the address bar; it then gets its own Dock or taskbar icon. If the
 page isn't running, the window says so and tells you to run `studyloop`.
 
+### Custom exercises
+
+Some exams ask for things no multiple-choice box can test: put these code lines in the right order, fill in the
+trace table, arrange the layers of an architecture. When the five standard types don't fit, Claude **writes the
+exercise itself**: a small interactive widget (HTML, CSS and JavaScript) made for that kind of task, which the
+page shows like any other question.
+
+- **Made for your course.** You get the exercise your exam actually uses, not a written answer standing in for it.
+  Two examples ship with Studyloop: putting code in order (drag or keyboard) and filling a trace table.
+- **Reused.** One widget is one *kind* of exercise. Claude saves it in `question-bank/widgets/` and uses it again
+  for new questions with different content, so the bank can hold them and you can practise them without Claude.
+- **Looks like the rest of the page.** Widgets take the page's fonts and colours, follow light and dark mode,
+  resize themselves and work with the keyboard.
+- **Safe.** Each widget runs in a sandboxed frame with no network access and no access to the page, your vault or
+  the API. `studyvault.py check` rejects widgets that try to load anything from outside or break the rules, so
+  Claude sees and fixes the problem before you open the round.
+- **Graded like everything else.** The widget checks your answer against the key on submit (or Claude grades it),
+  and the result goes into your concept tracker like any other question. If a widget fails to load, the question
+  falls back to a text box so you can still answer.
+
+How Claude builds them: [custom-widgets.md](skills/studyloop/references/custom-widgets.md).
+
 ---
 
 ## The `studyloop` command
@@ -294,7 +318,7 @@ StudyVault/
   00-Dashboard/            map of contents, Exam Blueprint, Quick Reference, Exam Traps
   01-…/ 02-…/              notes and one practice file per area
   concepts/<area>.md       concept tracker: every concept, attempts, open or solved, what you mixed up
-  question-bank/           questions per area, plus rounds/ and results/
+  question-bank/           questions per area, plus rounds/, results/ and widgets/ (custom exercises)
   tasks.json               study plan and to-do list
 ```
 
