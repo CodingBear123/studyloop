@@ -289,6 +289,16 @@ pre code, pre code.hljs { display: block; padding: 12px 16px; background: transp
 .graded.is-wrong { border-left-color: var(--bad); background: var(--bad-soft); }
 .graded.is-wrong strong:first-child { color: var(--bad); }
 .graded p { margin: 4px 0 0; }
+.needq { margin-top: 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
+.needq summary { list-style: none; cursor: pointer; display: flex; gap: 8px; align-items: center; padding: 10px 14px; font-size: .9375rem; color: var(--ink-2); border-radius: var(--r); }
+.needq summary::-webkit-details-marker { display: none; }
+@media (hover: hover) { .needq summary:hover { color: var(--ink); } }
+.needq summary svg { width: 12px; height: 12px; flex: none; color: var(--ink-3); transition: transform var(--mid) var(--ease); }
+.needq[open] summary svg { transform: rotate(90deg); }
+.needq-body { display: grid; gap: 10px; padding: 2px 14px 14px; }
+.needq-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.needq-list li { display: flex; gap: 4px 8px; align-items: center; flex-wrap: wrap; font-size: .9375rem; }
+.needq textarea { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8125rem; line-height: 1.5; resize: vertical; }
 .graded .undo { margin-left: 8px; padding: 2px 4px; border: 0; background: none; font: inherit; font-size: .875rem; color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; border-radius: 4px; }
 .graded .undo:hover { color: var(--ink); }
 .graded .undo:disabled { opacity: .5; cursor: default; }
@@ -314,6 +324,21 @@ pre code, pre code.hljs { display: block; padding: 12px 16px; background: transp
 .loop__dot { fill: var(--ink); }
 .prow { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(120px, 2fr) auto; gap: 8px 20px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .prow:last-child { border-bottom: 0; }
+.pdays { list-style: none; margin: 0; padding: 0; }
+.pday { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: 6px 20px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.pday:last-child { border-bottom: 0; }
+.pday .when strong { display: block; font-weight: 600; }
+.pday.is-today .when strong { color: var(--accent-text); }
+.pday .load { display: grid; gap: 6px; min-width: 0; justify-items: start; }
+.pday .load .bar { justify-self: stretch; }
+.pday .mins { display: flex; gap: 12px; align-items: center; justify-content: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pday .ptasks { grid-column: 2 / -1; }
+.ptask { flex-wrap: wrap; }
+.ptask label { flex: 1 1 14rem; }
+.pctl { display: flex; gap: 6px; align-items: center; }
+.pctl .field { width: auto; min-height: 30px; padding: 2px 8px; font-size: .8125rem; }
+.pctl input.field { width: 4.5rem; }
+@media (max-width: 560px) { .pday { grid-template-columns: 1fr auto; } .pday .mins { grid-row: 1; grid-column: 2; } .pday .load, .pday .ptasks { grid-column: 1 / -1; } }
 .prow .name { font-weight: 500; }
 .prow .name .meta { display: block; }
 .bar { height: 4px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; }
@@ -383,8 +408,14 @@ pre code, pre code.hljs { display: block; padding: 12px 16px; background: transp
 .kp.correct { border-color: var(--ok); background: var(--ok-soft); } .kp.wrong { border-color: var(--bad); border-style: dashed; }
 .kp .flag { position: absolute; right: 12px; top: -10px; background: var(--surface); }
 .widget { margin-top: 20px; }
-.widget iframe { display: block; width: 100%; height: 120px; border: 0; background: transparent; color-scheme: normal; }
+.widget iframe { display: block; width: 100%; height: 120px; border: 0; background: transparent; color-scheme: inherit; }
 .widget .wstatus:empty { display: none; }
+.nwidget { margin: 24px 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
+.nwidget .nwtitle { margin: 0 0 10px; font-weight: 600; }
+.nwidget iframe { height: 0; }
+.nwidget.is-ready iframe { height: 120px; }
+.nwidget.is-ready figcaption { display: none; }
+.nwidget figcaption { margin: 0; color: var(--ink-2); }
 .numrow { display: flex; gap: 8px; align-items: center; margin-top: 20px; } .numrow .field { max-width: 16rem; }
 .numrow .unit { font-weight: 500; color: var(--ink-2); } .numrow .err:empty { display: none; }
 .optedit { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; margin-bottom: 8px; }
@@ -619,7 +650,7 @@ img.embed { display: block; margin: .5rem 0; }
   </button>
 </header>
 <div class="tabs-wrap"><nav class="tabs" aria-label="Sections">
-  <button type="button" data-view="quiz" aria-current="page">Quiz</button><button type="button" data-view="notes">Notes</button><button type="button" data-view="progress">Progress</button><button type="button" data-view="chats">Chats</button><button type="button" data-view="bank">Question bank</button>
+  <button type="button" data-view="quiz" aria-current="page">Quiz</button><button type="button" data-view="notes">Notes</button><button type="button" data-view="progress">Progress</button><button type="button" data-view="plan">Plan</button><button type="button" data-view="chats">Chats</button><button type="button" data-view="bank">Question bank</button>
 </nav>
   <div class="stats">
     <p class="stat"><b id="today-count">0</b><span id="today-label">/ 12 questions today</span></p>
@@ -717,7 +748,18 @@ const DE = {
   "Delete chat": "Chat löschen", "this chat": "diesen Chat", "Close the chat": "Chat schliessen", "Open chat": "Offener Chat",
   "The round wasn't saved, so it can't be reopened.": "Die Runde wurde nicht gespeichert und lässt sich nicht wieder öffnen.",
   "The Claude Code session is removed from Claude Code too: claude --resume can't open it anymore.": "Die Claude-Code-Sitzung wird auch aus Claude Code entfernt: claude --resume kann sie nicht mehr öffnen.",
-  "Due today": "Heute fällig", "Keep going": "Weiterlernen", "More new concepts first, then early reviews": "Zuerst weitere neue Konzepte, dann frühe Wiederholungen",
+  "Due today": "Heute fällig", "This widget couldn't load": "Dieses Widget konnte nicht laden", "This studyloop-widget block isn't valid JSON with a \"widget\" name.": "Dieser studyloop-widget-Block ist kein gültiges JSON mit einem \"widget\"-Namen.",
+  "Plan": "Plan", "Today": "Heute", "Tomorrow": "Morgen", "exam": "Prüfung", "Exam": "Prüfung", "from": "vom", "No day": "Kein Tag", "min": "Min",
+  "Day for:": "Tag für:", "Minutes for:": "Minuten für:", "day to the exam": "Tag bis zur Prüfung", "days to the exam": "Tage bis zur Prüfung", "no exam date": "kein Prüfungsdatum",
+  "planned in all": "insgesamt geplant", "reviews and new concepts": "Wiederholungen und neue Konzepte", "open to-dos": "offene Aufgaben", "Day by day": "Tag für Tag",
+  "Nothing planned": "Nichts geplant", "Start": "Starten", "Not on a day yet": "Noch ohne Tag", "Pick a day to put a to-do into the plan": "Wähle einen Tag, um eine Aufgabe einzuplanen",
+  "Every open to-do has a day.": "Jede offene Aufgabe hat einen Tag.", "Working out the days…": "Tage werden berechnet…", "Minutes must be from 1 to 600": "Minuten müssen zwischen 1 und 600 liegen",
+  "No exam date yet, so this shows the next two weeks. Add \"exam_date\" to studyvault.json, or ask Claude in /studyloop.": "Noch kein Prüfungsdatum, darum siehst du die nächsten zwei Wochen. Trag \"exam_date\" in studyvault.json ein oder frag Claude in /studyloop.",
+  "exam tomorrow": "Prüfung morgen", "exam today": "Prüfung heute", "1 due concept has no question yet": "1 fälliges Konzept hat noch keine Frage",
+  "Prompt for Claude Code": "Prompt für Claude Code", "Run in Claude Code": "In Claude Code ausführen", "Continue in Terminal": "Im Terminal fortsetzen", "Copy command": "Befehl kopieren",
+  "Opens a Terminal window in the vault folder. Reload this page when Claude is done.": "Öffnet ein Terminal-Fenster im Vault-Ordner. Lade diese Seite neu, wenn Claude fertig ist.",
+  "Write a prompt first": "Schreib zuerst einen Prompt", "Claude Code opened in Terminal": "Claude Code im Terminal geöffnet",
+  "No Terminal here. Command copied: paste it into a terminal": "Kein Terminal verfügbar. Befehl kopiert: im Terminal einfügen", "Keep going": "Weiterlernen", "More new concepts first, then early reviews": "Zuerst weitere neue Konzepte, dann frühe Wiederholungen",
   "New concepts are paused until the overdue reviews are done.": "Neue Konzepte sind pausiert, bis die überfälligen Wiederholungen erledigt sind.",
   "Nothing due that the bank has a question for.": "Für das Fällige hat die Fragenbank keine Frage.", "All done for today.": "Für heute alles erledigt.",
   "Nothing left to review right now": "Gerade nichts mehr zu wiederholen", "Next review": "Nächste Wiederholung", "today": "heute",
@@ -793,6 +835,7 @@ const DE = {
   "That isn't a Claude model ID (they start with claude-)": "Das ist keine Claude-Modell-ID (die beginnen mit claude-)",
 };
 const DE_PAT = [
+  [/^Claude Code session in (.*)\. Read-only here; Continue in Terminal picks it up in Claude Code\.$/, "Claude-Code-Sitzung in $1. Hier nur lesbar; „Im Terminal fortsetzen“ öffnet sie wieder in Claude Code."],
   [/^No chats yet\. Ask (\S+) about a question or a note, or run \/studyloop in this folder\.$/, "Noch keine Chats. Frag $1 zu einer Frage oder Notiz, oder starte /studyloop in diesem Ordner."],
   [/^Open the round at Q(\d+)$/, "Runde bei F$1 öffnen"], [/^(\d+) to grade$/, "$1 zu bewerten"], [/^Delete (\d+)$/, "$1 löschen"],
   [/^Deleted (\d+) chats$/, "$1 Chats gelöscht"], [/^(\d+) chats$/, "$1 Chats"], [/^Deleted (\d+); not deleted: (.*)$/s, (_, n, e) => `${n} gelöscht; nicht gelöscht: ${tr(e)}`],
@@ -812,7 +855,8 @@ const DE_PAT = [
   [/^Round from Claude · (\d+) questions$/, "Runde von Claude · $1 Fragen"], [/^Round from Claude · (.*)$/, "Runde von Claude · $1"], [/^Practice round · (.*)$/, "Übungsrunde · $1"],
   [/^(\d+) due$/, "$1 fällig"], [/^(\d+) in the next 7 days$/, "$1 in den nächsten 7 Tagen"], [/^(\d+) new$/, "$1 neu"], [/^(\d+) overdue$/, "$1 überfällig"], [/^(\d+) days overdue$/, (_, n) => n === "1" ? "1 Tag überfällig" : n + " Tage überfällig"], [/^exam in (\d+) days$/, "Prüfung in $1 Tagen"],
   [/^Start due round \((\d+) questions\)$/, "Fällige Runde starten ($1 Fragen)"], [/^due (\d{4}-\d{2}-\d{2})$/, "fällig $1"],
-  [/^(\d+) due concept\(s\) need a question: ask Claude in \/studyloop$/, "$1 fällige(s) Konzept(e) brauchen eine Frage: frag Claude in /studyloop"],
+  [/^(\d+) due concepts have no question yet$/, "$1 fällige Konzepte haben noch keine Frage"],
+  [/^(\d+) due$/, "$1 fällig"], [/^(\d+) new$/, "$1 neu"], [/^(\d+) overdue$/, "$1 überfällig"], [/^exam in (\d+) days$/, "Prüfung in $1 Tagen"],
   [/^(\d+) open$/, "$1 offen"], [/^(\d+) of (\d+) done$/, "$1 von $2 erledigt"], [/^(\d+) of (\d+) answered$/, "$1 von $2 beantwortet"], [/^(\d+) of (\d+) right$/, "$1 von $2 richtig"],
   [/^(\d+)\/(\d+) right$/, "$1/$2 richtig"], [/^Could not save: (.*?)(\.?)$/s, (_, m, dot) => `Speichern fehlgeschlagen: ${tr(m)}${dot}`],
   [/^Options for question (\d+)$/, "Antworten zu Frage $1"], [/^Question (\d+)$/, "Frage $1"], [/^Q(\d+)$/, "F$1"],
@@ -825,6 +869,8 @@ const DE_PAT = [
   [/^Concept \(a row name in (.+); hidden until graded, and used for tracking\)$/, "Konzept (ein Zeilenname in $1; bis zur Bewertung verborgen, wird fürs Tracking verwendet)"],
   [/^auto: (.*)$/s, "automatisch: $1"], [/^(\d+) changes$/, "$1 Änderungen"], [/^1 change on GitHub/, "1 Änderung auf GitHub"], [/^(\d+) changes on GitHub/, "$1 Änderungen auf GitHub"],
   [/^Update Studyloop \((.+)\)\? The page reloads when it's done; nothing in your vaults changes\.$/, (_, n) => `Studyloop aktualisieren (${tr(n)})? Die Seite lädt danach neu; an deinen Vaults ändert sich nichts.`],
+  [/^Could not start Claude Code: (.*)$/s, "Claude Code konnte nicht starten: $1"],
+  [/^Could not load the plan: (.*)$/s, "Plan konnte nicht geladen werden: $1"],
   [/^Round not found: (.*)$/s, "Runde nicht gefunden: $1"],
   [/^(\d+) messages?$/, (_, n) => n === "1" ? "1 Nachricht" : n + " Nachrichten"], [/^Used (\d+) tools?$/, (_, n) => n === "1" ? "1 Werkzeug benutzt" : n + " Werkzeuge benutzt"],
   [/^it didn't start within (\d+) seconds$/, "sie ist nicht innert $1 Sekunden gestartet"],
@@ -1050,6 +1096,18 @@ function mathBlock(lines, i) {
   }
   return null;
 }
+// A ```studyloop-widget block: {"widget", "title"?, "data"?, "fallback"}. The fallback shows until the widget is ready
+// (and stays where widgets don't run, as in Obsidian or a chat reply).
+function noteWidgetHTML(src) {
+  let b = null;
+  try { b = JSON.parse(src); } catch (_) {}
+  if (!b || typeof b !== "object" || typeof b.widget !== "string" || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(b.widget))
+    return codeBlock(src, "json") + `<p class="small"><span class="err">${esc(tr("This studyloop-widget block isn't valid JSON with a \"widget\" name."))}</span></p>`;
+  const title = b.title ? String(b.title) : "";
+  return `<figure class="widget nwidget" data-nw="${esc(JSON.stringify(b))}">${title ? `<p class="nwtitle">${inl(title)}</p>` : ""}
+    <iframe sandbox="allow-scripts" title="${esc(title || b.widget)}"></iframe>
+    <figcaption class="small">${inl(String(b.fallback || ""))}</figcaption><p class="meta small wstatus" aria-live="polite"></p></figure>`;
+}
 function renderMD(src) { return mdBlocks(String(src ?? "").replace(/\r\n?/g, "\n").split("\n")); }
 function mdBlocks(lines) {
   let out = "", i = 0;
@@ -1061,7 +1119,9 @@ function mdBlocks(lines) {
     if ((m = l.match(/^(\s*)(`{3,}|~{3,})\s*([\w+#.-]*)/))) {
       const fence = m[2], ind = m[1].length, buf = []; i++;
       while (i < n && !lines[i].trimStart().startsWith(fence)) { buf.push(lines[i].slice(Math.min(ind, indentOf(lines[i])))); i++; }
-      i++; out += codeBlock(buf.join("\n"), (m[3] || "").toLowerCase()); continue;
+      i++;
+      if ((m[3] || "").toLowerCase() === "studyloop-widget") { out += noteWidgetHTML(buf.join("\n")); continue; }
+      out += codeBlock(buf.join("\n"), (m[3] || "").toLowerCase()); continue;
     }
     if ((m = mathBlock(lines, i))) { out += `<div class="math">${tex(m.src, true)}</div>`; i = m.next; continue; }
     if ((m = l.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/))) { const lv = m[1].length; out += `<h${lv} data-anchor="${esc(anchor(m[2]))}">${inl(m[2])}</h${lv}>`; i++; continue; }
@@ -1154,6 +1214,7 @@ async function showNote(el, path, anc, nav, scroller) {
   try { note = await getNote(path); } catch (e) { el.innerHTML = `<p class="err">${esc(e.message)}</p>`; return null; }
   noteCtx = { path: note.path };
   el.innerHTML = `<article class="prose">${renderMD(note.body)}</article>`;
+  mountNoteWidgets(el);
   el.onclick = e => {
     const a = e.target.closest("a.wl"); if (!a) return;
     e.preventDefault();
@@ -1493,18 +1554,34 @@ let widgetSeq = 0;
 // Start every [data-wq] frame under root. onAnswer(i, answer) gets {value, summary, complete} while answering.
 function mountWidgets(root, qs, locked, onAnswer) {
   for (const w of widgets) if (!w.frame.isConnected) widgets.delete(w);
-  root.querySelectorAll(".widget[data-wq]").forEach(async el => {
-    const i = +el.dataset.wq, q = qs[i], frame = el.querySelector("iframe"), status = el.querySelector(".wstatus");
-    const w = { frame, el, i, q, locked, status, onAnswer, ready: false, pending: new Map() };
-    widgets.add(w);
-    let src;
-    try { src = await widgetSource(q.widget); } catch (e) { return widgetFail(w, e.message); }
-    if (!frame.isConnected) return;
-    w.timer = setTimeout(() => { if (!w.ready) widgetFail(w, "it didn't start within 3 seconds"); }, 3000);
-    frame.srcdoc = widgetDoc(src);
+  root.querySelectorAll(".widget[data-wq]").forEach(el => {
+    const i = +el.dataset.wq;
+    startWidget({ frame: el.querySelector("iframe"), el, i, q: qs[i], locked, status: el.querySelector(".wstatus"), onAnswer, ready: false, pending: new Map() });
   });
 }
+// Widgets in a note (```studyloop-widget blocks, see mdBlocks): shown, never answered or graded.
+function mountNoteWidgets(root) {
+  for (const w of widgets) if (!w.frame.isConnected) widgets.delete(w);
+  root.querySelectorAll(".nwidget[data-nw]").forEach((el, i) => {
+    let b; try { b = JSON.parse(el.dataset.nw); } catch (_) { return; }
+    startWidget({ frame: el.querySelector("iframe"), el, i, q: { widget: b.widget, data: b.data || {}, lang: b.lang || "" }, locked: true, note: true,
+      status: el.querySelector(".wstatus"), onAnswer: null, ready: false, pending: new Map() });
+  });
+}
+async function startWidget(w) {
+  widgets.add(w);
+  let src;
+  try { src = await widgetSource(w.q.widget); } catch (e) { return widgetFail(w, e.message); }
+  if (!w.frame.isConnected) return;
+  w.timer = setTimeout(() => { if (!w.ready) widgetFail(w, "it didn't start within 3 seconds"); }, 3000);
+  w.frame.srcdoc = widgetDoc(src);
+}
 function widgetInit(w) {
+  if (w.note) {
+    w.el.classList.add("is-ready");
+    return w.frame.contentWindow.postMessage({ studyloop: 1, type: "init", data: w.q.data, state: "note", saved: null, key: null, reveal: false,
+      graded: null, correct: null, seed: w.i, lang: LANG, code_lang: w.q.lang, theme: themeVars() }, "*");
+  }
   const q = w.q, a = (round && round.questions?.[w.i] === q ? answers[w.i] : null) || {};
   const review = w.locked, key = review && round?.reveal && hasKey(q) ? q.answer : null;
   let seed = 0; for (const ch of `${round?.id || "preview"}:${w.i}`) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
@@ -1514,6 +1591,11 @@ function widgetInit(w) {
 }
 function widgetFail(w, msg) {
   clearTimeout(w.timer); widgets.delete(w);
+  if (w.note) {  // the fallback text stays; the frame goes
+    w.frame.remove(); w.el.classList.remove("is-ready");
+    w.status.innerHTML = `<span class="err">${esc(tr("This widget couldn't load"))}: ${esc(msg)}</span>`;
+    return;
+  }
   const i = w.i;
   w.el.innerHTML = `<p class="small"><span class="err">${esc(tr("This exercise couldn't load"))}: ${esc(msg)}</span></p>`
     + (w.locked || !w.onAnswer ? "" : `<label class="f small" for="wf${i}" style="display:block;margin:.6rem 0 .3rem">${esc(tr("Describe your answer instead"))}</label>
@@ -1571,6 +1653,7 @@ function markTab(v) {
 function render() {
   if (view === "quiz") return round ? renderRound() : renderHome();
   if (view === "progress") return renderProgress();
+  if (view === "plan") return renderPlan();
   if (view === "notes") return renderNotes();
   if (view === "chats") return renderChats();
   return renderBank();
@@ -1635,6 +1718,7 @@ async function renderHome() {
     </section></div>`;
   if (claudeRound) $("#go-claude").onclick = () => startRound(claudeRound);
   app.querySelectorAll("[data-due]").forEach(b => b.onclick = () => startDue(b.dataset.due));
+  app.querySelectorAll("[data-needq]").forEach(b => b.onclick = () => runSetup(b.dataset.needq));
   app.querySelectorAll("[data-review]").forEach(a => a.onclick = e => { e.preventDefault(); openReview(a.dataset.review); });
   if (withQs.length) {
     $("#all-none").onclick = () => { const boxes = [...app.querySelectorAll(".area-pick input")]; const on = boxes.some(b => b.checked); boxes.forEach(b => b.checked = !on); $("#all-none").textContent = on ? "Select all" : "Select none"; };
@@ -1655,18 +1739,48 @@ function dueHTML(d) {
   const todo = d.due + d.new_today, ask = d.need_question.length, servable = todo - ask;
   const bits = [`${d.due} due`, `${d.new_today} new`];
   if (d.overdue) bits.push(`${d.overdue} overdue`);
-  if (d.exam_date) { const days = Math.round((new Date(d.exam_date) - new Date(d.today)) / 864e5); if (days >= 0) bits.push(`exam in ${days} days`); }
+  if (d.exam_date) { const days = Math.round((new Date(d.exam_date) - new Date(d.today)) / 864e5); if (days >= 0) bits.push(days === 1 ? "exam tomorrow" : days === 0 ? "exam today" : `exam in ${days} days`); }
   const n = Math.min(servable, d.round_size);
   return `<section class="block" aria-labelledby="due-h">
-    <div class="section-head"><h2 id="due-h">Due today</h2><p class="meta">${bits.map(esc).join(" · ")}</p></div>
+    <div class="section-head"><h2 id="due-h">Due today</h2><p class="meta">${bits.map(b => `<span>${esc(b)}</span>`).join(" · ")}</p></div>
     ${d.paused ? `<p class="small">New concepts are paused until the overdue reviews are done.</p>` : ""}
     <div class="row">${servable > 0
       ? `<button class="btn btn--mint" data-due="due"><svg aria-hidden="true"><use href="#i-play"/></svg>Start due round (${n} questions)</button>`
       : `<p class="meta grow">${todo ? "Nothing due that the bank has a question for." : "All done for today."}</p>`}
       ${d.more ? `<button class="btn" data-due="more" title="More new concepts first, then early reviews">Keep going</button>` : ""}</div>
-    ${ask ? `<details class="small"><summary>${ask} due concept(s) need a question: ask Claude in /studyloop</summary>
-      <ul>${d.need_question.map(c => `<li>${esc(areaTitle(c.area))}: ${esc(c.concept)}</li>`).join("")}</ul></details>` : ""}
+    ${ask ? needQuestionHTML(d.need_question) : ""}
   </section>`;
+}
+// Due concepts the bank has no question for: a prompt for /studyloop-setup, run in Claude Code from here.
+function setupPrompt(list) {
+  return `/studyloop-setup Add bank questions for these concepts. They are due for review but question-bank/ has no question for them yet:\n`
+    + list.map(c => `- ${c.area}: ${c.concept}`).join("\n");
+}
+function needQuestionHTML(list) {
+  const n = list.length;
+  return `<details class="needq"><summary><svg aria-hidden="true"><use href="#i-chev"/></svg><span>${n === 1 ? "1 due concept has no question yet" : `${n} due concepts have no question yet`}</span></summary>
+    <div class="needq-body">
+      <ul class="needq-list">${list.map(c => `<li><span class="t">${esc(c.concept)}</span> <span class="chip">${esc(areaTitle(c.area))}</span></li>`).join("")}</ul>
+      <label class="small" for="needq-prompt">Prompt for Claude Code</label>
+      <textarea class="field" id="needq-prompt" rows="${Math.min(n + 2, 8)}" spellcheck="false">${esc(setupPrompt(list))}</textarea>
+      <div class="row"><button type="button" class="btn btn--sm btn--mint" data-needq="run"><svg aria-hidden="true"><use href="#i-play"/></svg>Run in Claude Code</button>
+        <button type="button" class="btn btn--sm" data-needq="copy">Copy command</button></div>
+      <p class="meta">Opens a Terminal window in the vault folder. Reload this page when Claude is done.</p>
+    </div></details>`;
+}
+async function runSetup(how) {
+  const text = $("#needq-prompt")?.value.trim();
+  if (!text) return toast("Write a prompt first");
+  return claudeRun({ prompt: text }, how);
+}
+// Start (prompt) or continue (resume) Claude Code in a Terminal window; where none opens, copy the command.
+async function claudeRun(what, how) {
+  try {
+    const r = await api("/api/claude-run", { method: "POST", body: JSON.stringify({ ...what, launch: how === "run" }) });
+    if (r.launched) return toast("Claude Code opened in Terminal");
+    try { await navigator.clipboard.writeText(r.command); toast(how === "run" ? "No Terminal here. Command copied: paste it into a terminal" : "Copied: paste it into a terminal"); }
+    catch (_) { prompt("Copy this command:", r.command); }
+  } catch (e) { toast("Could not start Claude Code: " + e.message); }
 }
 async function startDue(mode) {
   let r = await api(`/api/round?due=${mode}`);
@@ -1680,7 +1794,7 @@ function paintTasks(tasks) {
   const save = () => api("/api/tasks", { method: "PUT", body: JSON.stringify({ tasks }) }).catch(e => toast("Could not save: " + e.message));
   const meta = () => { const d = tasks.filter(t => t.done).length; $("#task-count").textContent = tasks.length ? (d === tasks.length ? say("All clear", "All done. Well done.") : `${d} of ${tasks.length} done`) : ""; };
   list.innerHTML = tasks.length ? tasks.map(t => `<li class="task${t.done ? " is-done" : ""}" data-id="${esc(t.id)}"><input type="checkbox" class="check" id="c-${esc(t.id)}" ${t.done ? "checked" : ""}>
-      <label for="c-${esc(t.id)}"><span class="strike">${esc(t.text)}</span></label>
+      <label for="c-${esc(t.id)}"><span class="strike">${esc(t.text)}</span>${t.day ? ` <span class="chip">${esc(dayName(t.day, dayKey(new Date())))}${t.day === dayKey(new Date()) || t.day === dayKey(addDays(new Date(), 1)) ? "" : " " + esc(shortDate(t.day))}</span>` : ""}</label>
       <button type="button" class="icon-btn" data-del aria-label="Delete: ${esc(t.text)}"><svg aria-hidden="true"><use href="#i-x"/></svg></button></li>`).join("")
     : `<li class="empty">Nothing here yet. Add what you still need to study.</li>`;
   meta();
@@ -1959,6 +2073,98 @@ function resultsHTML() {
 }
 
 // ---- progress ----
+// ---- plan: every day until the exam (GET /api/plan), with the to-dos given a day ----
+let planState = null;
+const isoDate = iso => new Date(iso + "T00:00:00");
+function dayName(iso, today) {
+  const diff = Math.round((isoDate(iso) - isoDate(today)) / 864e5);
+  if (diff === 0) return tr("Today");
+  if (diff === 1) return tr("Tomorrow");
+  return isoDate(iso).toLocaleDateString(LANG === "de" ? "de-CH" : "en-GB", { weekday: "short" });
+}
+const shortDate = iso => isoDate(iso).toLocaleDateString(LANG === "de" ? "de-CH" : "en-GB", { day: "numeric", month: "short" });
+function fmtMin(m) {
+  if (!m) return "–";
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
+}
+const nOf = (n, one, many, deOne, deMany) => `${n} ${LANG === "de" ? (n === 1 ? deOne : deMany) : (n === 1 ? one : many)}`;
+async function renderPlan() {
+  const app = $("#app");
+  if (!planState) app.innerHTML = `<p class="meta">${tr("Working out the days…")}</p>`;
+  try {
+    const [P, T] = await Promise.all([api("/api/plan"), api("/api/tasks")]);
+    planState = { P, tasks: T.tasks || [] };
+  } catch (e) { if (view === "plan") app.innerHTML = `<p class="err">${esc(tr("Could not load the plan: " + e.message))}</p>`; return; }
+  if (view === "plan") paintPlan();
+}
+function planTaskHTML(t, P) {
+  const parsed = P.task_minutes[t.id], late = P.late.includes(t.id);
+  const opts = P.days.map(d => `<option value="${d.date}" ${t.day === d.date ? "selected" : ""}>${esc(dayName(d.date, P.today))} ${esc(shortDate(d.date))}${d.exam ? " · " + esc(tr("exam")) : ""}</option>`).join("");
+  const keep = t.day && !P.days.some(d => d.date === t.day) ? `<option value="${esc(t.day)}" selected>${esc(shortDate(t.day))}</option>` : "";
+  return `<li class="task ptask${t.done ? " is-done" : ""}" data-id="${esc(t.id)}"><input type="checkbox" class="check" id="p-${esc(t.id)}" ${t.done ? "checked" : ""}>
+    <label for="p-${esc(t.id)}"><span class="strike">${esc(t.text)}</span>${late ? ` <span class="chip chip--mint">${esc(tr("from"))} ${esc(shortDate(t.day))}</span>` : ""}</label>
+    <span class="pctl"><select class="field" data-day aria-label="${esc(tr("Day for:") + " " + t.text)}"><option value="">${tr("No day")}</option>${keep}${opts}</select>
+    <input class="field" type="number" min="1" max="600" step="5" inputmode="numeric" data-min value="${t.minutes || ""}" placeholder="${parsed && !t.minutes ? parsed : tr("min")}" aria-label="${esc(tr("Minutes for:") + " " + t.text)}"></span></li>`;
+}
+function paintPlan() {
+  const app = $("#app"), { P, tasks } = planState, byId = Object.fromEntries(tasks.map(t => [t.id, t]));
+  const peak = Math.max(60, ...P.days.map(d => d.minutes));
+  const load = m => m > 240 ? "weak" : m > 150 ? "fair" : "good";
+  const head = P.exam_date
+    ? `<p class="big"><b>${P.days_left}</b><span>${P.days_left === 1 ? tr("day to the exam") : tr("days to the exam")} · ${esc(shortDate(P.exam_date))}</span></p>`
+    : `<p class="big"><b>–</b><span>${tr("no exam date")}</span></p>`;
+  const rows = P.days.map(d => {
+    const items = d.tasks.map(id => byId[id]).filter(Boolean);
+    const isToday = d.date === P.today, work = d.reviews + d.new;
+    const bits = [];
+    if (d.reviews) bits.push(nOf(d.reviews, "review", "reviews", "Wiederholung", "Wiederholungen"));
+    if (d.new) bits.push(nOf(d.new, "new concept", "new concepts", "neues Konzept", "neue Konzepte"));
+    if (d.untimed) bits.push(LANG === "de" ? `+ ${d.untimed} ohne Zeitangabe` : `+ ${d.untimed} ${d.untimed === 1 ? "to-do" : "to-dos"} without a time`);
+    const busy = d.p90_reviews - d.reviews >= 3 ? `<span class="meta">${LANG === "de" ? `bis ${d.p90_reviews}, wenn es schlecht läuft` : `up to ${d.p90_reviews} if it goes badly`}</span>` : "";
+    return `<li class="pday${isToday ? " is-today" : ""}${d.exam ? " is-exam" : ""}">
+      <div class="when"><strong>${esc(dayName(d.date, P.today))}</strong><span class="meta">${esc(shortDate(d.date))}</span></div>
+      <div class="load">${d.exam ? `<span class="chip chip--ask">${tr("Exam")}</span>`
+        : `<div class="bar ${d.minutes ? "" : "none"}" role="img" aria-label="${esc(fmtMin(d.minutes))}">${d.minutes ? `<i data-l="${load(d.minutes)}" style="width:${Math.max(3, Math.round(100 * d.minutes / peak))}%"></i>` : ""}</div>
+        <span class="small">${bits.length ? esc(bits.join(" · ")) : tr("Nothing planned")}</span>${busy}`}</div>
+      <div class="mins">${d.exam ? "" : esc(fmtMin(d.minutes))}${isToday && work ? `<button class="btn btn--sm btn--mint" data-due="due"><svg aria-hidden="true"><use href="#i-play"/></svg>${tr("Start")}</button>` : ""}</div>
+      ${items.length ? `<ul class="list ptasks">${items.map(t => planTaskHTML(t, P)).join("")}</ul>` : ""}</li>`;
+  }).join("");
+  const loose = P.unscheduled.map(id => byId[id]).filter(Boolean);
+  app.innerHTML = `
+    <section class="block hero" style="margin-bottom:calc(var(--gap) + 6px)"><div class="overview">
+      ${head}
+      <p class="big"><b>${esc(fmtMin(P.totals.minutes))}</b><span>${tr("planned in all")}</span></p>
+      <p class="big"><b>${P.totals.reviews + P.totals.new}</b><span>${tr("reviews and new concepts")}</span></p>
+      <p class="big"><b>${P.totals.tasks}</b><span>${tr("open to-dos")}</span></p></div></section>
+    <section class="block" aria-labelledby="plan-h">
+      <div class="section-head"><h2 id="plan-h">${tr("Day by day")}</h2><p class="meta">${esc(LANG === "de"
+        ? `Schätzung: ${String(P.minutes_per_question).replace(".", ",")} Min pro Frage, deine bisherige Trefferquote pro Konzept`
+        : `Estimate: ${P.minutes_per_question} min per question, each concept at its right-rate so far`)}</p></div>
+      ${P.exam_date ? "" : `<p class="small">${tr("No exam date yet, so this shows the next two weeks. Add \"exam_date\" to studyvault.json, or ask Claude in /studyloop.")}</p>`}
+      <ul class="pdays">${rows}</ul></section>
+    <section class="block" aria-labelledby="loose-h">
+      <div class="section-head"><h2 id="loose-h">${tr("Not on a day yet")}</h2><p class="meta">${loose.length ? tr("Pick a day to put a to-do into the plan") : ""}</p></div>
+      ${loose.length ? `<ul class="list">${loose.map(t => planTaskHTML(t, P)).join("")}</ul>` : `<p class="meta">${tr("Every open to-do has a day.")}</p>`}</section>`;
+  app.querySelectorAll("[data-due]").forEach(b => b.onclick = () => { view = "quiz"; markTab("quiz"); setURL({}); startDue("due"); });
+  const save = async () => {
+    try { await api("/api/tasks", { method: "PUT", body: JSON.stringify({ tasks }) }); }
+    catch (e) { toast("Could not save: " + e.message); }
+    renderPlan();
+  };
+  app.onchange = e => {
+    const li = e.target.closest(".ptask"); if (!li) return;
+    const t = byId[li.dataset.id]; if (!t) return;
+    if (e.target.matches(".check")) { t.done = e.target.checked; li.classList.toggle("is-done", t.done); }
+    else if (e.target.matches("[data-day]")) { if (e.target.value) t.day = e.target.value; else delete t.day; }
+    else if (e.target.matches("[data-min]")) {
+      const m = Math.round(+e.target.value);
+      if (e.target.value === "") delete t.minutes; else if (m >= 1 && m <= 600) t.minutes = m; else return toast("Minutes must be from 1 to 600");
+    } else return;
+    save();
+  };
+}
 async function renderProgress() {
   const app = $("#app");
   await loadProgress();
@@ -2394,13 +2600,15 @@ async function paintChat(body) {
   } else {
     const cmd = `cd ${shellQuote(c.cwd || chatsState.folder)} && claude --resume ${c.id}`;
     body.innerHTML = `<div class="chat-head"><h2>${esc(c.title || "Claude Code session")}</h2>${close}</div>
-      <div class="chat-tools"><button type="button" class="btn btn--sm" data-chat-copy title="${esc(cmd)}">Copy resume command</button>
+      <div class="chat-tools"><button type="button" class="btn btn--sm btn--mint" data-chat-run><svg aria-hidden="true"><use href="#i-play"/></svg>Continue in Terminal</button>
+        <button type="button" class="btn btn--sm" data-chat-copy title="${esc(cmd)}">Copy resume command</button>
         <button type="button" class="btn btn--sm" data-chat-del="${esc(id)}">Delete</button></div>
-      <p class="meta chat-about">Claude Code session in ${esc(c.cwd || "")}. Read-only here; to continue it, paste the command into a terminal.</p>
+      <p class="meta chat-about">Claude Code session in ${esc(c.cwd || "")}. Read-only here; Continue in Terminal picks it up in Claude Code.</p>
       <div class="transcript">${c.turns.map(t => t.role === "tools"
         ? `<details class="tools"><summary>Used ${t.tools.length} ${t.tools.length === 1 ? "tool" : "tools"}</summary><ul>${t.tools.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`
         : `<div class="msg msg--${t.role}"><p class="meta">${t.role === "user" ? "You" : "Claude"}${t.at ? " · " + esc(fmtWhen(t.at)) : ""}</p>
             <div class="prose">${t.role === "user" ? `<p>${esc(t.text).replace(/\n/g, "<br>")}</p>` : renderMD(t.text)}</div></div>`).join("")}</div>`;
+    body.querySelector("[data-chat-run]").onclick = () => claudeRun({ resume: c.id }, "run");
     body.querySelector("[data-chat-copy]").onclick = async () => {
       try { await navigator.clipboard.writeText(cmd); toast("Copied: paste it into a terminal"); }
       catch (_) { prompt("Copy this command:", cmd); }
@@ -2504,7 +2712,7 @@ async function checkUpdate() {
   wireChatShell($("#rail"));
   loadSavedThreads();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshChats(); });  // new Claude Code sessions
-  if (v === "bank" || v === "progress" || v === "chats") return setView(v);
+  if (v === "bank" || v === "progress" || v === "plan" || v === "chats") return setView(v);
   if (v === "notes") { notesState.path = p.get("note"); notesState.anchor = p.get("h") || ""; view = "notes"; markTab("notes"); return renderNotes(); }
   if (p.get("review")) { if (await openReview(p.get("review"))) return; }
   if (p.get("round")) {

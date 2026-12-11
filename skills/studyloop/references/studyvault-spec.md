@@ -33,7 +33,7 @@ StudyVault/
   "language": "en",
   "exam": {"date": "2027-01-20", "duration_min": 90, "format": "single choice + Kprim + open answers"},
   "exam_date": "2027-01-20",
-  "review": {"algorithm": "leitner", "new_per_day": 5, "new_cutoff_days": 3, "round_size": 10},
+  "review": {"algorithm": "leitner", "new_per_day": 5, "new_cutoff_days": 3, "round_size": 10, "minutes_per_question": 1.5},
   "scope": "The HS26 session slides define the scope. Old exams are style references only.",
   "areas": [
     {"slug": "objects-and-classes", "title": "Objects and Classes", "folder": "01-Objects-and-Classes"},
@@ -53,7 +53,7 @@ StudyVault/
 | `extra_folders` | every other `NN-` folder (dashboard, past exams) |
 | `exam`, `scope` | optional, free text; /studyloop reads them to plan and to stay in scope |
 | `exam_date` | optional, `YYYY-MM-DD`; paces spaced repetition (below). Without it, `exam.date` is used when `exam` is an object |
-| `review` | optional: `algorithm` (`leitner` default, `sm2`, `fsrs`), `new_per_day` (5; used without an exam date), `new_cutoff_days` (3), `round_size` (10) |
+| `review` | optional: `algorithm` (`leitner` default, `sm2`, `fsrs`), `new_per_day` (5; used without an exam date), `new_cutoff_days` (3), `round_size` (10), `minutes_per_question` (1.5; for the Plan tab's time estimate) |
 
 Adding an area = add it to `areas`, create the folder, then `studyvault.py migrate VAULT --write` (it keeps
 the manifest and creates the missing tracker and bank files). Never rename a slug that has tracking data.
@@ -148,6 +148,13 @@ See `app.md`. A bank file is `{"area": "<slug>", "title": "...", "questions": [.
 except `open` needs `answer` (its shape depends on the type, see `app.md`), and every question should have a
 `concept`.
 
+## `tasks.json`
+
+`{"tasks": [{"id", "text", "done", "day"?, "minutes"?}]}`: the To do list and the study plan. `day`
+(`YYYY-MM-DD`) puts a to-do on that day in the Plan tab; `minutes` (1–600) is its length, otherwise the first
+"15 min" / "(90 min)" in the text is used. Undone to-dos from past days show on today. Ids are short strings;
+the page fills in missing ones.
+
 ## What `studyvault.py check` enforces
 
 Errors (exit code 1):
@@ -159,6 +166,8 @@ Errors (exit code 1):
   and custom)
 - a custom question whose widget file is missing; a widget that breaks its contract (network, external scripts or
   URLs, storage, reaching into the page, over 100 KB, never calls `studyloop.onInit`/`studyloop.answer`)
+- a `studyloop-widget` block in a note that isn't JSON, names a missing widget or has no `fallback`
+  (references/custom-widgets.md); more than 3 in one note is a warning
 - invalid results JSON or `tasks.json`; a bad `exam_date` or `review` setting; malformed `.reviews.jsonl` lines
 - `Learning Dashboard.md` missing or different from what `recompute` would write
 

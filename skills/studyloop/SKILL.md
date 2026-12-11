@@ -62,8 +62,11 @@ Concepts come due on a spaced-repetition schedule (`status` → `reviews`; detai
 
 **Study plan**: split the time into blocks of about 20 minutes (one round, grading, a short review of the
 notes behind every miss). Weight blocks by exam weight × weakness. Write the plan into `StudyVault/tasks.json`
-(`{"tasks": [{"id", "text", "done"}]}`; the page shows it as the To do list), then run the blocks in order and
-tick them off. Stop when the user says pause; the tasks stay for next time.
+(`{"tasks": [{"id", "text", "done", "day", "minutes"}]}`; the page shows it as the To do list). For a plan over
+several days until the exam, give each to-do its `day` (`YYYY-MM-DD`) and, when you know it, `minutes`: the
+page's Plan tab then shows every day's to-dos next to the forecast reviews and new concepts, with an estimated
+time, so check that tab's load (`GET /api/plan` or the forecast in `status`) before stacking a day. Then run
+the blocks in order and tick them off. Stop when the user says pause; the tasks stay for next time.
 
 ## 3. Write the round
 

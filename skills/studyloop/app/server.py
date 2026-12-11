@@ -15,8 +15,11 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,6 +34,35 @@ import notes as nt  # noqa: E402
 import srs  # noqa: E402
 import studyvault as sv  # noqa: E402
 import updater as up  # noqa: E402
+
+MINUTES_RE = re.compile(r"(\d{1,3})\s*(?:min\b|minutes?\b|')", re.I)
+
+
+def task_minutes(t):
+    """A to-do's length: its "minutes", or the first "15 min" / "(90 min)" in its text, or None."""
+    if t.get("minutes"):
+        return t["minutes"]
+    m = MINUTES_RE.search(t.get("text") or "")
+    return int(m[1]) if m and 0 < int(m[1]) <= 600 else None
+
+
+def claude_command(folder, prompt=None, resume=None):
+    """The shell line that starts an interactive Claude Code session in folder with prompt as its first message,
+    or picks up the session with id resume."""
+    args = ["--resume", resume] if resume else [prompt]
+    return f"cd {shlex.quote(str(folder))} && " + " ".join(shlex.quote(a) for a in [llm.CLAUDE or "claude", *args])
+
+
+def open_terminal(command):
+    """Run command in a new Terminal window (macOS). False where that isn't possible."""
+    if sys.platform != "darwin" or not shutil.which("open"):
+        return False
+    fd, path = tempfile.mkstemp(suffix=".command", prefix="studyloop-")
+    with os.fdopen(fd, "w") as f:  # a script file, so the prompt never goes through AppleScript quoting
+        f.write(f'#!/bin/zsh -l\nrm -f -- "$0"\n{command}\n')
+    os.chmod(path, 0o700)
+    return subprocess.run(["open", "-a", "Terminal", path], capture_output=True).returncode == 0
+
 
 def code_stamp():
     """The app's Python files and when each last changed: differs from CODE_STAMP once the code was edited or
@@ -520,6 +552,24 @@ class App:
         data["tracked"] = open_left == 0
         data["tracked_count"] = len(graded)
 
+    def run_claude(self, data):
+        """Open Claude Code in the vault's folder with the user's prompt (e.g. /studyloop-setup ...), or with
+        {"resume": session id} continue a Claude Code session of this folder where it was started.
+        Returns the command too, so the page can offer it for copying when no Terminal can be opened."""
+        if data.get("resume"):
+            f = self.sessions.find(str(data["resume"]))  # only a session of this course folder
+            if f is None:
+                raise ValueError("unknown chat")
+            cmd = claude_command(self.sessions.meta(f)["cwd"], resume=f.stem)
+            return {"command": cmd, "launched": bool(data.get("launch", True)) and open_terminal(cmd)}
+        prompt = (data.get("prompt") or "").strip()
+        if not prompt:
+            raise ValueError("write a prompt first")
+        if len(prompt) > 20_000:
+            raise ValueError("the prompt is too long")
+        cmd = claude_command(self.v.path.parent, prompt)
+        return {"command": cmd, "launched": bool(data.get("launch", True)) and open_terminal(cmd)}
+
     def save_result(self, res_dir, rid, res):
         res["tracked"] = not any(needs_grade(x) for x in res.get("answers", []))
         sv.write_json(res_dir / f"{rid}.json", res)
@@ -716,7 +766,11 @@ class App:
 
     def get_tasks(self):
         data = sv.load_json(self.vault / "tasks.json", {"tasks": []})
-        return data if isinstance(data, dict) else {"tasks": []}
+        tasks = data.get("tasks") if isinstance(data, dict) else None
+        tasks = [t for t in tasks if isinstance(t, dict)] if isinstance(tasks, list) else []
+        for i, t in enumerate(tasks):  # a hand-written file may leave ids out; page and plan need the same ones
+            t["id"] = str(t.get("id") or f"t{i}")
+        return {**(data if isinstance(data, dict) else {}), "tasks": tasks}
 
     def put_tasks(self, data):
         tasks = data.get("tasks")
@@ -724,11 +778,62 @@ class App:
             raise ValueError("tasks must be a list")
         clean = []
         for t in tasks[:200]:
+            if not isinstance(t, dict):
+                raise ValueError("each task must be an object")
             text = str(t.get("text", "")).strip()[:160]
-            if text:
-                clean.append({"id": str(t.get("id") or "")[:40] or f"t{len(clean)}", "text": text,
-                              "done": bool(t.get("done"))})
+            if not text:
+                continue
+            item = {"id": str(t.get("id") or "")[:40] or f"t{len(clean)}", "text": text, "done": bool(t.get("done"))}
+            if t.get("day"):
+                try:
+                    item["day"] = date.fromisoformat(str(t["day"])).isoformat()
+                except ValueError:
+                    raise ValueError(f"task {text[:40]!r}: day must be YYYY-MM-DD") from None
+            m = t.get("minutes")
+            if m not in (None, ""):
+                if not isinstance(m, int) or isinstance(m, bool) or not 1 <= m <= 600:
+                    raise ValueError(f"task {text[:40]!r}: minutes must be a whole number from 1 to 600")
+                item["minutes"] = m
+            clean.append(item)
         sv.write_json(self.vault / "tasks.json", {"tasks": clean})
+
+    def study_plan(self, today=None):
+        """Every day until the exam (or the next two weeks): forecast reviews and new concepts (srs.forecast),
+        the to-dos given that day, and an estimated time. Undone to-dos from past days move to today."""
+        today = today or date.today()
+        cfg = self.v.review_settings()
+        f = self.v.forecast(today)
+        mpq = cfg["minutes_per_question"]
+        days = [dict(d, tasks=[], exam=False) for d in f["days"]]
+        exam = f["exam_date"]
+        if exam and exam > today.isoformat():
+            days.append({"date": exam, "reviews": 0, "p90_reviews": 0, "new": 0, "tasks": [], "exam": True})
+        by_date = {d["date"]: d for d in days}
+        tasks = self.get_tasks().get("tasks", [])
+        unscheduled, late, minutes = [], [], {}
+        for t in tasks:
+            minutes[t["id"]] = task_minutes(t)
+            day = t.get("day")
+            if day in by_date:
+                by_date[day]["tasks"].append(t["id"])
+            elif day and day < today.isoformat():
+                if not t.get("done"):
+                    days[0]["tasks"].append(t["id"])
+                    late.append(t["id"])
+            elif not t.get("done") or not day:
+                unscheduled.append(t["id"])
+        done = {t["id"] for t in tasks if t.get("done")}
+        for d in days:
+            open_ = [i for i in d["tasks"] if i not in done]
+            d["untimed"] = sum(1 for i in open_ if not minutes[i])
+            d["minutes"] = round((d["reviews"] + d["new"]) * mpq + sum(minutes[i] or 0 for i in open_))
+        return {"today": today.isoformat(), "exam_date": exam,
+                "days_left": (date.fromisoformat(exam) - today).days if exam else None,
+                "minutes_per_question": mpq, "days": days, "unscheduled": unscheduled, "late": late,
+                "task_minutes": minutes,
+                "totals": {"reviews": sum(d["reviews"] for d in days), "new": sum(d["new"] for d in days),
+                           "tasks": sum(1 for t in tasks if not t.get("done")),
+                           "minutes": sum(d["minutes"] for d in days)}}
 
 
 def make_handler(vaults):
@@ -893,6 +998,8 @@ def make_handler(vaults):
                     if method == "PUT":
                         app.v.put_bank(slug, self.body())
                         return self.send(200, {"ok": True})
+                if method == "GET" and p == "/api/plan":
+                    return self.send(200, app.study_plan())
                 if method == "GET" and p == "/api/due":
                     return self.send(200, app.due())
                 if method == "GET" and p == "/api/round":
@@ -918,6 +1025,8 @@ def make_handler(vaults):
                     return self.send(200, app.grade_open(self.body()))
                 if method == "POST" and p == "/api/ungrade":
                     return self.send(200, app.ungrade(self.body()))
+                if method == "POST" and p == "/api/claude-run":
+                    return self.send(200, app.run_claude(self.body()))
                 return self.send(404, {"error": "not found"})
             except ValueError as e:
                 return self.send(400, {"error": str(e)})

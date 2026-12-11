@@ -219,8 +219,9 @@ ask Claude.
 | Tab | What's there |
 |---|---|
 | **Quiz** | the round Claude wrote, today's due concepts (spaced repetition, paced by your exam date), practice rounds from the question bank (pick areas and question types), your to-do list |
-| **Notes** | every note in the vault, readable and searchable, with an **Ask Claude** button above each note that opens a box docked at the bottom while you read |
+| **Notes** | every note in the vault, readable and searchable, with interactive widgets where Claude added them (step through code, try a formula) and an **Ask Claude** button above each note that opens a box docked at the bottom while you read |
 | **Progress** | share of tested concepts you got right last time (overall and per area), open concepts with what you mixed up, a daily streak |
+| **Plan** | every day until the exam: the reviews and new concepts it will bring, your to-dos for that day and an estimated time; give undated to-dos a day right there |
 | **Question bank** | add, edit and delete bank questions per area |
 
 The page speaks the language of the subject you have open: a vault whose notes are in German gets German

@@ -3,6 +3,7 @@
     python3 -m unittest discover -s tests
 """
 import json
+import shlex
 import os
 import sys
 import tempfile
@@ -146,8 +147,8 @@ class VaultTests(unittest.TestCase):
 
     def test_custom_questions_and_widget_lint(self):
         refs = APP.parent / "references" / "widgets"
-        for f in refs.glob("*.html"):  # the shipped examples are clean
-            self.assertEqual(sv.lint_widget(f.read_text()), ([], []), f.name)
+        for f in refs.glob("*.html"):  # the shipped examples are clean (the stepper is for notes: it never answers)
+            self.assertEqual(sv.lint_widget(f.read_text(), answers=f.stem != "stepper"), ([], []), f.name)
         ok = {"id": "c-9", "type": "custom", "concept": "order", "prompt": "Order it.", "widget": "parsons",
               "kind": "Order the code", "data": {"items": ["a", "b"]}, "answer": [1, 0]}
         self.assertEqual(sv.validate_question(ok, "q", need_answer=True), [])
@@ -174,6 +175,36 @@ class VaultTests(unittest.TestCase):
         self.assertTrue(warns)
         (self.v.widget_dir / "parsons.html").write_text(base + "fetch('x')")
         self.assertTrue(any("parsons" in e for e in self.v.check()[0]))
+
+    def test_widgets_in_notes(self):
+        import notes as nt
+        demo = "<script>studyloop.onInit(ctx => {}); document.addEventListener('keydown', () => {});</script>"
+        self.assertEqual(sv.lint_widget(demo, answers=False)[0], [])  # a note-only widget never answers
+        self.assertTrue(sv.lint_widget(demo)[0])
+        self.v.widget_dir.mkdir(parents=True, exist_ok=True)
+        (self.v.widget_dir / "stepper.html").write_text(demo)
+        note = self.v.path / "01-Closures" / "Closures.md"
+        good = '```studyloop-widget\n{"widget": "stepper", "title": "Late binding", "data": {"steps": []},\n "fallback": "All three print 2."}\n```'
+        note.write_text(f"# Closures\n\nText before.\n\n{good}\n\nText after.\n")
+        self.assertEqual(self.v.check()[0], [])
+        title, body = nt.Notes(self.v).section_text("01-Closures/Closures.md")
+        self.assertIn("[interactive: Late binding] All three print 2.", body)
+        self.assertNotIn('"widget"', body)
+        # bad JSON, an unknown widget and a missing fallback are errors, with the line
+        note.write_text("# Closures\n\n```studyloop-widget\n{oops}\n```\n\n"
+                        '```studyloop-widget\n{"widget": "nope", "fallback": "x"}\n```\n\n'
+                        '```studyloop-widget\n{"widget": "stepper"}\n```\n')
+        errs = [e for e in self.v.check()[0] if "Closures.md" in e]
+        self.assertEqual(len(errs), 3, errs)
+        self.assertTrue(errs[0].startswith("01-Closures/Closures.md:3: studyloop-widget block: not JSON"))
+        self.assertIn("'nope' not found", errs[1])
+        self.assertIn("fallback", errs[2])
+        # once a bank question uses it, the widget has to answer
+        self.v.put_bank("closures", {"questions": []})
+        bank = json.loads((self.v.bank_dir / "closures.json").read_text())
+        bank["questions"] = [{"id": "c-1", "type": "custom", "concept": "x", "prompt": "p", "widget": "stepper"}]
+        (self.v.bank_dir / "closures.json").write_text(json.dumps(bank))
+        self.assertTrue(any("stepper.html" in e and "studyloop.answer" in e for e in self.v.check()[0]))
 
     def test_updating_the_last_row_keeps_the_table_apart(self):
         t = sv.concept_template("Area")
@@ -391,6 +422,61 @@ class ServerTests(unittest.TestCase):
         self.assertEqual((row["attempts"], row["correct"], row["status"]), (2, 1, "solved"))
         self.assertEqual(len(srs.read_log(log)[0]), 2)
 
+    def test_run_claude_opens_a_session_in_the_vault_folder(self):
+        import shlex
+        ran = []
+        real = server.open_terminal
+        server.open_terminal = lambda cmd: ran.append(cmd) or True
+        try:
+            text = "/studyloop-setup Add questions for:\n- closures: it's \"cells\" $(rm -rf ~)"
+            r = self.app.run_claude({"prompt": text})
+            self.assertTrue(r["launched"])
+            self.assertEqual(ran, [r["command"]])
+            parts = shlex.split(r["command"])  # the prompt reaches claude as one argument, unexpanded
+            self.assertEqual((parts[0], parts[1], parts[2]), ("cd", str(self.app.v.path.parent), "&&"))
+            self.assertEqual(parts[-1], text)
+            r = self.app.run_claude({"prompt": "x", "launch": False})
+            self.assertFalse(r["launched"])
+            self.assertEqual(len(ran), 1)
+            with self.assertRaises(ValueError):
+                self.app.run_claude({"prompt": "  "})
+        finally:
+            server.open_terminal = real
+
+    def test_tasks_keep_a_day_and_minutes(self):
+        self.app.put_tasks({"tasks": [{"id": "a", "text": "Exam simulation (90 min)", "day": "2026-12-12"},
+                                      {"id": "b", "text": "Read traps", "minutes": 15, "done": True}]})
+        t = {x["id"]: x for x in self.app.get_tasks()["tasks"]}
+        self.assertEqual((t["a"]["day"], "minutes" in t["a"], t["b"]["minutes"]), ("2026-12-12", False, 15))
+        self.assertEqual((server.task_minutes(t["a"]), server.task_minutes({"text": "no length"})), (90, None))
+        for bad in ({"text": "x", "day": "tomorrow"}, {"text": "x", "minutes": 0}, {"text": "x", "minutes": "5"}):
+            with self.assertRaises(ValueError):
+                self.app.put_tasks({"tasks": [bad]})
+
+    def test_study_plan_puts_to_dos_on_their_days(self):
+        v = self.app.v
+        m = json.loads((v.path / "studyvault.json").read_text())
+        m["exam_date"] = "2026-12-14"
+        (v.path / "studyvault.json").write_text(json.dumps(m))
+        self.app = server.App(v.path)
+        today = srs.date.fromisoformat("2026-12-10")
+        self.app.put_tasks({"tasks": [
+            {"id": "sim", "text": "Simulation (90 min)", "day": "2026-12-12"},
+            {"id": "old", "text": "Missed one", "day": "2026-12-01", "minutes": 20},
+            {"id": "gone", "text": "Done long ago", "day": "2026-12-01", "done": True},
+            {"id": "free", "text": "Some day"}]})
+        r = self.app.study_plan(today)
+        self.assertEqual([d["date"] for d in r["days"]], ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"])
+        self.assertTrue(r["days"][-1]["exam"])
+        self.assertEqual(r["days_left"], 4)
+        by = {d["date"]: d for d in r["days"]}
+        self.assertEqual(by["2026-12-12"]["tasks"], ["sim"])
+        self.assertEqual((by["2026-12-10"]["tasks"], r["late"]), (["old"], ["old"]))  # an undone past to-do moves to today
+        self.assertEqual(r["unscheduled"], ["free"])
+        mpq = r["minutes_per_question"]
+        d = by["2026-12-12"]
+        self.assertEqual(d["minutes"], round((d["reviews"] + d["new"]) * mpq + 90))
+
     def test_taking_back_the_first_grade_removes_the_row(self):
         v = self.app.v
         v.put_bank("closures", {"questions": [
@@ -539,6 +625,12 @@ class ServerTests(unittest.TestCase):
             for bad in (other, "../../etc/passwd", "nope"):
                 with self.assertRaises(ValueError):
                     self.app.chat("code", bad)
+                with self.assertRaises(ValueError):  # only sessions of this folder can be resumed
+                    self.app.run_claude({"resume": bad, "launch": False})
+            r = self.app.run_claude({"resume": sid, "launch": False})  # resumed where it was started
+            self.assertEqual(r["command"].split(" && ")[0], "cd " + shlex.quote(str(course / "StudyVault")))
+            self.assertEqual(r["command"].split()[-2:], ["--resume", sid])
+            self.assertFalse(r["launched"])
             ask = next(c for c in listed if c["source"] == "ask")
             self.assertEqual(ask["about"], "01-Closures/Closures.md")
             with self.assertRaises(ValueError):
@@ -771,6 +863,35 @@ class SpacedRepetitionTests(unittest.TestCase):
         s = srs.replay(e, exam=self.D("2027-03-01"))[("closures", "late binding")]
         self.assertEqual(s["due"].isoformat(), "2026-12-25")
 
+    def concept(self, name, status="untested", attempts=0, correct=0, order=0, area="closures"):
+        return {"area": area, "name": name, "status": status, "attempts": attempts, "correct": correct,
+                "excluded": False, "order": order}
+
+    def test_forecast_is_stable_and_starts_with_today(self):
+        cfg = srs.settings({"exam_date": "2026-12-20"})
+        concepts = [self.concept("late binding", "open", 3, 1)] + [self.concept(f"c{i}", order=i + 1) for i in range(12)]
+        entries = self.log(("2026-12-01", True), ("2026-12-05", False), ("2026-12-08", False))
+        today = self.D("2026-12-10")
+        a = srs.forecast(concepts, entries, cfg, today)
+        self.assertEqual(a, srs.forecast(concepts, entries, cfg, today))  # fixed seed: same numbers every load
+        self.assertEqual(a["days"][0]["date"], "2026-12-10")
+        self.assertEqual(a["days"][-1]["date"], "2026-12-19")  # up to the day before the exam
+        p = srs.plan(concepts, entries, cfg, today)
+        self.assertEqual((a["days"][0]["reviews"], a["days"][0]["new"]), (len(p["due"]), p["new_left"]))
+        # new concepts come in before the cutoff (2026-12-17) and not after
+        self.assertEqual(sum(d["new"] for d in a["days"]), 12)
+        self.assertEqual([d["new"] for d in a["days"] if d["date"] >= "2026-12-17"], [0, 0, 0])
+        self.assertTrue(all(d["p90_reviews"] >= d["reviews"] for d in a["days"]))
+
+    def test_forecast_with_sure_answers_matches_the_schedule(self):
+        cfg = srs.settings({})
+        concepts = [self.concept("late binding", "solved", 1000, 1000)]  # right-rate ~1
+        entries = self.log(("2026-12-09", True))  # box 2: due 12-12, then box 3: due 12-19
+        f = srs.forecast(concepts, entries, cfg, self.D("2026-12-10"), runs=20)
+        due = [d["date"] for d in f["days"] if d["reviews"]]
+        self.assertEqual(due, ["2026-12-12", "2026-12-19"])
+        self.assertEqual(len(f["days"]), 14)  # no exam date: two weeks
+
     def test_new_concepts_follow_the_exam_date(self):
         cfg = srs.settings({"exam_date": "2027-01-01"})  # cutoff 3 days before: 2026-12-29
         today = self.D("2026-12-09")  # 20 days to the cutoff
@@ -998,7 +1119,7 @@ class HTTPSecurityTests(unittest.TestCase):
         self.assertEqual(self.req("POST", "/api/note-ref", "{}", {"Content-Length": "99999999999"})[0], 400)
         self.assertEqual(self.req("POST", "/api/note-ref", "[1, 2]")[0], 400)
         self.assertEqual(self.req("POST", "/api/note-ref", "not json")[0], 400)
-        self.assertEqual(self.req("PUT", "/api/tasks", '{"tasks": [1]}')[0], 500)  # answered, not dropped
+        self.assertEqual(self.req("PUT", "/api/tasks", '{"tasks": [1]}')[0], 400)  # refused with a reason
     def test_widgets_and_fonts(self):
         import http.client
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)

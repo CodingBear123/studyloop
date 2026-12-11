@@ -75,6 +75,9 @@ Optional: list each area's key concepts in its tracker as untested rows (`| name
 
 Follow `references/templates.md`:
 - 2–5 concept notes per area, 3–5 related ideas per note. Frontmatter: `source`, `keywords` (English).
+- A note may hold an interactive widget (```` ```studyloop-widget ```` block) where clicking through teaches more
+  than text and a diagram: stepping through code, a slider on a formula. At most about 3 a note, always with a
+  `fallback` sentence; see "Widgets in notes" in `../studyloop/references/custom-widgets.md`.
   `source` must match the verified mapping from step 1; write `source: not in the material` if it isn't there.
 - Every topic in the material gets covered, even ones mentioned briefly. If the material lists "three kinds
   of X", each kind gets its own section.

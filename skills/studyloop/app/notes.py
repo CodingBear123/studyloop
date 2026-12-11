@@ -6,6 +6,7 @@ A question can name its section explicitly with `"ref": "Note title#Heading"` (o
 vault, `"01-Objects/Design Basics.md#Cohesion"`). Without one, `find_section` picks the section of the
 question's area whose words overlap most with the question's concept, prompt and explanation.
 """
+import json
 import math
 import re
 from collections import Counter
@@ -24,6 +25,47 @@ CALL_RE = re.compile(r"(?<![.\w])([A-Za-z_]\w*)\s*\(")  # save(...), not x.appen
 CODE_RE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)
 BUILTINS = set(dir(__import__("builtins"))) | {"def", "class", "if", "elif", "while", "for", "return", "and", "or", "not",
                                                "in", "is", "with", "assert", "lambda", "yield", "except", "print"}
+# ```studyloop-widget {"widget", "data", "title", "fallback"} ```: an interactive widget in a note (references/custom-widgets.md)
+WIDGET_BLOCK_RE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]*studyloop-widget[ \t]*\n(.*?)^[ \t]*\2[ \t]*$", re.M | re.S)
+WIDGET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+
+
+def widget_blocks(text):
+    """[(block dict or None, problem or None, match)] for every studyloop-widget block in a note."""
+    out = []
+    for m in WIDGET_BLOCK_RE.finditer(text):
+        try:
+            b = json.loads(m[3])
+        except ValueError as e:
+            out.append((None, f"not JSON ({e.msg}, line {e.lineno})", m))
+            continue
+        if not isinstance(b, dict):
+            out.append((None, "must be a JSON object", m))
+        elif not isinstance(b.get("widget"), str) or not WIDGET_NAME_RE.match(b["widget"]):
+            out.append((b, '"widget" must be a widget name from question-bank/widgets/', m))
+        elif not isinstance(b.get("fallback"), str) or not b["fallback"].strip():
+            out.append((b, '"fallback" is missing: the plain-text explanation Obsidian and Claude read', m))
+        elif "data" in b and not isinstance(b["data"], dict):
+            out.append((b, '"data" must be an object', m))
+        else:
+            out.append((b, None, m))
+    return out
+
+
+def plain_widgets(text):
+    """The note with each widget block replaced by its title and fallback text, for models and the search index."""
+    def one(m):
+        try:
+            b = json.loads(m[3])
+        except ValueError:
+            return m[0]
+        if not isinstance(b, dict):
+            return m[0]
+        title = str(b.get("title") or b.get("widget") or "widget")
+        return f"[interactive: {title}] {b.get('fallback') or ''}".strip()
+    return WIDGET_BLOCK_RE.sub(one, text)
+
+
 STOP = set("""
 the and for are but not you your with this that what which when where who why how does did was were
 has have had its it's can could would should will shall may might must than then them they their there
@@ -153,7 +195,7 @@ class Notes:
     def section_text(self, rel, anc="", limit=7000):
         """The text of one section (with its sub-sections), or the whole note, for Claude's context."""
         note = self.read(rel)
-        body = note["body"]
+        body = plain_widgets(note["body"])
         if anc:
             secs, keep, level = sections(body), [], None
             for s in secs:
@@ -208,6 +250,7 @@ class Notes:
         for p in files:
             rel = p.relative_to(root)
             _, body = split_front(p.read_text(encoding="utf-8"))
+            body = plain_widgets(body)
             practice = bool(PRACTICE_RE.search(p.stem))
             for s in sections(body):
                 toks = words(s["heading"] + "\n" + s["text"])

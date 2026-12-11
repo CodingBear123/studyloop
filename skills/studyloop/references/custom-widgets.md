@@ -125,7 +125,34 @@ and make it work at 360 px: wrap or scroll inside (`overflow-x: auto`) rather th
 
 `studyvault.py check VAULT` (and `validate-round`) lint every widget and fail on: `<script src>`, `<link>`,
 `fetch`/XHR/WebSocket, `import`, storage or cookies, reaching into `parent`/`top`, external URLs, more than
-100 KB, or a widget that never calls `studyloop.onInit` and `studyloop.answer`. Hard-coded colours, no keyboard
+100 KB, or a widget that never calls `studyloop.onInit` (and `studyloop.answer`, when a bank question uses it). Hard-coded colours, no keyboard
 handling and calling `postMessage` yourself are warnings: fix them too. On the page, a widget that throws or
 doesn't start within 3 seconds is replaced by a text box, so the question can still be answered; open the bank
 editor's preview to try it before you hand out a round.
+
+## Widgets in notes
+
+A note can hold a widget too: an interactive explainer where clicking through teaches more than text and a
+diagram (step through code with its variables, a slider that changes a formula's input, a diagram whose parts
+explain themselves). Notes stay Markdown; the widget goes in a fenced block:
+
+````
+```studyloop-widget
+{"widget": "stepper", "title": "Late binding in a loop of lambdas",
+ "data": {"lang": "python", "code": "fs = []\nfor i in range(3):\n    fs.append(lambda: i)",
+          "steps": [{"line": 1, "vars": {"fs": "[]"}, "note": "An empty list."}]},
+ "fallback": "Each lambda keeps a reference to the same i, so after the loop all three return 2."}
+```
+````
+
+- `widget` names a file in `question-bank/widgets/`, the same folder as exercise widgets. `data` is what it
+  needs; `title` (optional) shows above it.
+- `fallback` is required: one or two plain sentences with the point of the widget. Obsidian shows the block as
+  text and Claude reads only the title and fallback when it uses the note (grading, Ask), so the fallback must
+  stand on its own.
+- In a note, `init` has `state: "note"`: nothing is answered or graded, and `studyloop.answer` does nothing. A
+  widget used only in notes doesn't need to call it. A widget can serve both by branching on `ctx.state`.
+- Use one only where the interaction teaches something, at most about 3 a note. Copy
+  `widgets/stepper.html` (code stepping, ← → keys) when it fits, and follow the design rules above.
+- `check` fails on a block that isn't JSON, names a widget that doesn't exist, or has no `fallback`. On the
+  page, a widget that fails keeps its fallback text, with the error under it.

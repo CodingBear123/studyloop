@@ -1,0 +1,70 @@
+<!-- Stepper (for notes): walk through code one step at a time, with the variables after each step.
+     data: {"code": "def f():\n    ...", "lang": "python",
+            "steps": [{"line": 1, "vars": {"i": "0", "fs": "[]"}, "note": "The loop starts."}, ...]}
+     line is 1-based; vars are shown as given (text); note is optional plain text.
+     Used in a note as a ```studyloop-widget block; it never answers (state is "note"). -->
+<style>
+  .code { margin: 0 0 12px; padding: 10px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--field);
+          font-family: var(--mono); font-size: .875rem; line-height: 1.6; overflow-x: auto; }
+  .ln { display: block; padding: 0 12px 0 0; white-space: pre; color: var(--ink-2); }
+  .ln::before { content: attr(data-n); display: inline-block; width: 2.5rem; padding-right: 12px; text-align: right; color: var(--ink-3); }
+  .ln.on { background: var(--accent-soft); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent-line); }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  button { min-height: 32px; padding: 4px 12px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface);
+           color: var(--ink); font: inherit; font-size: .875rem; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  .count { font-size: .8125rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  table { border-collapse: collapse; font-size: .875rem; }
+  th, td { border: 1px solid var(--line-2); padding: 4px 10px; text-align: left; }
+  th { font-weight: 600; color: var(--ink-2); background: var(--raised); }
+  td { font-family: var(--mono); }
+  td.changed { background: var(--accent-soft); }
+  .note { margin: 10px 0 0; color: var(--ink); }
+  .hint { margin: 0 0 8px; font-size: .8125rem; color: var(--ink-3); }
+</style>
+<p class="hint">Step with the buttons or the ← → keys.</p>
+<pre class="code" id="code" aria-label="Code"></pre>
+<div class="bar">
+  <button type="button" id="prev">← Back</button>
+  <button type="button" id="next">Next →</button>
+  <span class="count" id="count" aria-live="polite"></span>
+</div>
+<div id="vars"></div>
+<p class="note" id="note"></p>
+<script>
+  let data = {}, at = 0, de = false;
+  const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const $ = id => document.getElementById(id);
+
+  function show() {
+    const steps = data.steps || [], s = steps[at] || {}, before = steps[at - 1]?.vars || {};
+    document.querySelectorAll(".ln").forEach(l => l.classList.toggle("on", +l.dataset.n === s.line));
+    const names = [...new Set(steps.slice(0, at + 1).flatMap(x => Object.keys(x.vars || {})))];
+    const vars = s.vars || {};
+    $("vars").innerHTML = names.length ? `<table><thead><tr>${names.map(n => `<th scope="col">${esc(n)}</th>`).join("")}</tr></thead>
+      <tbody><tr>${names.map(n => `<td class="${at && vars[n] !== before[n] ? "changed" : ""}">${esc(vars[n] ?? "")}</td>`).join("")}</tr></tbody></table>` : "";
+    $("note").textContent = s.note || "";
+    $("count").textContent = steps.length ? (de ? `Schritt ${at + 1} von ${steps.length}` : `Step ${at + 1} of ${steps.length}`) : "";
+    $("prev").disabled = at === 0;
+    $("next").disabled = at >= steps.length - 1;
+  }
+  const go = d => { at = Math.max(0, Math.min((data.steps || []).length - 1, at + d)); show(); };
+
+  studyloop.onInit(({ data: d, lang }) => {
+    data = d || {};
+    de = lang === "de";
+    if (de) {
+      document.querySelector(".hint").textContent = "Mit den Knöpfen oder den Tasten ← → durchgehen.";
+      $("prev").textContent = "← Zurück"; $("next").textContent = "Weiter →";
+    }
+    $("code").innerHTML = String(data.code || "").split("\n")
+      .map((l, i) => `<span class="ln" data-n="${i + 1}">${esc(l) || " "}</span>`).join("");
+    $("prev").onclick = () => go(-1);
+    $("next").onclick = () => go(1);
+    document.addEventListener("keydown", e => {
+      if (e.key === "ArrowRight") { e.preventDefault(); go(1); }
+      if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); }
+    });
+    show();
+  });
+</script>

@@ -307,15 +307,16 @@ WIDGET_FORBIDDEN = [
 ]
 
 
-def lint_widget(text):
-    """(errors, warnings) for one widget file: the contract in references/custom-widgets.md."""
+def lint_widget(text, answers=True):
+    """(errors, warnings) for one widget file: the contract in references/custom-widgets.md.
+    answers=False for a widget only notes use: it never has to call studyloop.answer."""
     errs, warns = [], []
     if len(text.encode("utf-8")) > WIDGET_MAX:
         errs.append(f"larger than {WIDGET_MAX // 1000} KB")
     for pat, why in WIDGET_FORBIDDEN:
         if re.search(pat, text, re.M | re.I):
             errs.append(why)
-    for need in ("studyloop.onInit", "studyloop.answer"):
+    for need in ("studyloop.onInit", "studyloop.answer") if answers else ("studyloop.onInit",):
         if need not in text:
             errs.append(f"never calls {need} (see the template in references/custom-widgets.md)")
     if re.search(r"[:(,]\s*#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(\s*\d", text):
@@ -744,6 +745,9 @@ class Vault:
     def review_plan(self, today=None):
         return srs.plan(self.review_concepts(), self.review_entries(), self.review_settings(), today)
 
+    def forecast(self, today=None):
+        return srs.forecast(self.review_concepts(), self.review_entries(), self.review_settings(), today)
+
     def rename_reviews(self, slug, old, new):
         """Move a concept's review history to its new name; returns how many entries changed."""
         if not self.area(slug):
@@ -937,6 +941,26 @@ class Vault:
             errs += self.widget_errors(q, where)
         return errs
 
+    def note_widget_problems(self):
+        """Widget blocks in notes: valid JSON, a widget that exists, a fallback; a few per note at most."""
+        import notes  # noqa: PLC0415
+        E, W = [], []
+        for p in notes.Notes(self).files(trackers=False):
+            text = p.read_text(encoding="utf-8")
+            if "studyloop-widget" not in text:
+                continue
+            rel = p.relative_to(self.path).as_posix()
+            blocks = notes.widget_blocks(text)
+            for b, problem, m in blocks:
+                line = text.count("\n", 0, m.start()) + 1
+                if problem:
+                    E.append(f"{rel}:{line}: studyloop-widget block: {problem}")
+                elif not self.widget_path(b["widget"]).exists():
+                    E.append(f"{rel}:{line}: widget {b['widget']!r} not found (question-bank/widgets/{b['widget']}.html)")
+            if len(blocks) > 3:
+                W.append(f"{rel}: {len(blocks)} widget blocks; keep it to about 3 a note, where interaction teaches")
+        return E, W
+
     def widget_path(self, name):
         if not isinstance(name, str) or not SLUG_RE.match(name):
             raise ValueError(f"bad widget name {name!r}")
@@ -975,6 +999,7 @@ class Vault:
         return {"vault": str(self.path), "subject": m.get("subject"), "language": self.lang,
                 "exam": m.get("exam"), "exam_date": m.get("exam_date"), "scope": m.get("scope"),
                 "manifest": self.has_manifest(), **st, "reviews": self.due_summary(),
+                "forecast": [{k: d[k] for k in ("date", "reviews", "new")} for d in self.forecast()["days"]],
                 "untracked_results": untracked,
                 "latest_result": {k: latest.get(k) for k in ("round_id", "source", "submitted_at", "tracked")}
                 if isinstance(latest, dict) else None}
@@ -1101,13 +1126,18 @@ class Vault:
                     import notes  # noqa: PLC0415 (only needed for this check)
                     if not notes.Notes(self).resolve_ref(q["ref"]):
                         W.append(f"{tag}: {q.get('id')} ref {q['ref']!r} names no note")
+        bank_widgets = {q.get("widget") for a in self.areas() for q in self.bank(a["slug"]).get("questions", [])
+                        if isinstance(q, dict) and q.get("type") == "custom"}
         for p in sorted(self.widget_dir.glob("*")) if self.widget_dir.is_dir() else []:
             if p.suffix != ".html" or not SLUG_RE.match(p.stem):
                 W.append(f"question-bank/widgets/{p.name}: not a widget (name it <lowercase-name>.html)")
                 continue
-            werrs, wwarns = lint_widget(p.read_text(encoding="utf-8"))
+            werrs, wwarns = lint_widget(p.read_text(encoding="utf-8"), answers=p.stem in bank_widgets)
             E += [f"question-bank/widgets/{p.name}: {e}" for e in werrs]
             W += [f"question-bank/widgets/{p.name}: {w}" for w in wwarns]
+        e, w = self.note_widget_problems()
+        E += e
+        W += w
         for s in known:
             if not (self.bank_dir / f"{s}.json").exists():
                 W.append(f"question-bank/{s}.json missing (empty bank)")

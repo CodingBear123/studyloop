@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 LOG = ".reviews.jsonl"
 ALGORITHMS = ("leitner", "sm2", "fsrs")
-DEFAULTS = {"algorithm": "leitner", "new_per_day": 5, "new_cutoff_days": 3, "round_size": 10}
+DEFAULTS = {"algorithm": "leitner", "new_per_day": 5, "new_cutoff_days": 3, "round_size": 10, "minutes_per_question": 1.5}
 LEITNER_GAPS = (1, 3, 7, 14, 30)  # days, box 1..5
 # FSRS-4.5 default weights (open-spaced-repetition); used as published, no per-user tuning
 FSRS_W = (0.4072, 1.1829, 3.1262, 15.4722, 7.2102, 0.5316, 1.0651, 0.0234, 1.616, 0.1544, 1.0824,
@@ -36,6 +36,9 @@ def settings(manifest):
         v = raw.get(k)
         if isinstance(v, int) and not isinstance(v, bool) and v >= (1 if k == "round_size" else 0):
             out[k] = v
+    v = raw.get("minutes_per_question")
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 30:
+        out["minutes_per_question"] = v
     out["exam_date"] = exam_date(manifest)
     return out
 
@@ -66,6 +69,9 @@ def validate_settings(manifest):
         v = raw.get(k)
         if k in raw and (not isinstance(v, int) or isinstance(v, bool) or v < (1 if k == "round_size" else 0)):
             E.append(f"review.{k} must be a whole number{' ≥ 1' if k == 'round_size' else ' ≥ 0'}")
+    v = raw.get("minutes_per_question")
+    if "minutes_per_question" in raw and (not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 < v <= 30):
+        E.append("review.minutes_per_question must be a number above 0 and at most 30")
     return E
 
 
@@ -228,3 +234,79 @@ def plan(concepts, entries, cfg, today=None):
             "exam_date": cfg["exam_date"].isoformat() if cfg["exam_date"] else None,
             "due": due, "new": new, "later": later, "new_quota": quota, "new_introduced": introduced,
             "new_left": left, "overdue": sum(1 for i in due if i["overdue"] > 0), "paused": paused}
+
+
+# ---------- the days until the exam ----------
+
+def forecast(concepts, entries, cfg, today=None, until=None, runs=200, seed=1):
+    """Expected work per day from today on: reviews and new concepts, as plan() would hand them out.
+
+    Each concept's future answers are drawn at its right-rate so far, (correct + 1) / (attempts + 2); untested
+    ones use the vault's overall rate. That is run `runs` times with a fixed seed (same numbers on every
+    reload) and averaged. Days run to the day before the exam, or 14 days without an exam date (or to until).
+    Returns {"days": [{"date", "reviews", "p90_reviews", "new"}], ...}; day 0 matches plan() exactly."""
+    import random  # noqa: PLC0415
+    today = today or date.today()
+    exam = cfg["exam_date"]
+    last = until or (exam - timedelta(days=1) if exam and exam > today else today + timedelta(days=13))
+    n_days = max(0, (last - today).days) + 1
+    base = plan(concepts, entries, cfg, today)
+    sched = replay(entries, cfg["algorithm"], exam)
+    live = [c for c in concepts if not c.get("excluded")]
+    att = sum(c.get("attempts") or 0 for c in live)
+    overall = (sum(c.get("correct") or 0 for c in live) + 1) / (att + 2)
+    tested, new = [], []
+    for c in live:
+        k = key(c["area"], c["name"])
+        p = (c["correct"] + 1) / (c["attempts"] + 2) if c.get("attempts") else overall
+        s = sched.get(k)
+        if s is None and c["status"] == "untested":
+            new.append(p)
+        elif s is None:
+            tested.append((p, {}, None, today))
+        else:
+            tested.append((p, s["state"], s["last"], max(s["due"], today)))
+    step, cap = STEP[cfg["algorithm"]], (exam - timedelta(days=1) if exam else None)
+    rng = random.Random(seed)
+    per_day = [[] for _ in range(n_days)]
+    new_per_day = [0.0] * n_days
+
+    def answer(state, p, last_day, day):
+        state, gap = step(state, rng.random() < p, (day - last_day).days if last_day else 0)
+        due = day + timedelta(days=gap)
+        if cap and day < cap:
+            due = min(due, cap)
+        return state, due
+
+    for _ in range(runs):
+        buckets = {}
+        for p, state, last_day, due in tested:
+            buckets.setdefault(due, []).append((p, state, last_day))
+        waiting = list(new)  # tracker order, as plan() introduces them
+        for i in range(n_days):
+            day = today + timedelta(days=i)
+            todo = buckets.pop(day, [])
+            if i == 0:
+                fresh = base["new_left"]
+            elif not waiting:
+                fresh = 0
+            else:
+                fresh = 0 if len(todo) > 2 * cfg["round_size"] else min(len(waiting), new_quota(cfg, len(waiting), 0, day))
+            per_day[i].append(len(todo))
+            new_per_day[i] += fresh
+            for p, state, last_day in todo:
+                state, due = answer(state, p, last_day, day)
+                buckets.setdefault(due, []).append((p, state, day))
+            for p in waiting[:fresh]:
+                state, due = answer({}, p, None, day)
+                buckets.setdefault(due, []).append((p, state, day))
+            del waiting[:fresh]
+    days = []
+    for i in range(n_days):
+        counts = sorted(per_day[i])
+        days.append({"date": (today + timedelta(days=i)).isoformat(),
+                     "reviews": round(sum(counts) / runs) if runs else 0,
+                     "p90_reviews": counts[int(0.9 * (runs - 1))] if runs else 0,
+                     "new": round(new_per_day[i] / runs) if runs else 0})
+    return {"today": today.isoformat(), "exam_date": exam.isoformat() if exam else None, "days": days,
+            "untested": len(new), "runs": runs}

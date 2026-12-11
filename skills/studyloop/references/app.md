@@ -19,12 +19,21 @@ It finds vaults at startup, so restart it after creating one. Port taken → it'
   `StudyVault/.rounds/<round_id>.json`, lists the latest under "Recent rounds" on the start page, and keeps
   `?review=<round_id>` in the address, so open answers can still be graded after leaving or reloading.
 - **Notes**: every note of the vault rendered from its Markdown (headings, tables, callouts with folds, code,
-  `[[wiki links]]`, `![[images]]`, `$math$` and `$$math$$` via KaTeX), with a filter and an "Open in Obsidian" link. Deep link:
+  `[[wiki links]]`, `![[images]]`, `$math$` and `$$math$$` via KaTeX, interactive ```` ```studyloop-widget ```` blocks
+  in the same sandbox as custom exercises, see `custom-widgets.md`), with a filter and an "Open in Obsidian" link. Deep link:
   `?view=notes&note=<path in the vault>&h=<heading anchor>`.
 - **Progress**: share of solved concepts per area and the open concepts with their error notes, streak of answers per day.
+- **Plan**: every day until the exam (the next two weeks without an exam date): the reviews and new concepts
+  the schedule will bring that day, the to-dos given that day (`"day"` in `tasks.json`), and an estimated time
+  (`review.minutes_per_question` × questions + the to-dos' minutes). The review counts are a forecast:
+  `srs.forecast` replays the schedule 200 times (fixed seed, so the numbers stay put), each concept answered at
+  its right-rate so far, and shows the average and, on busy days, the 90th percentile ("up to 30 if it goes
+  badly"). Today's numbers are exact (the same as Due today). Undated to-dos sit under "Not on a day yet",
+  each with a day picker and a minutes box (`PUT /api/tasks`). `GET /api/plan`.
 - **Chats**: every chat of the vault, newest first: the Ask threads from the page (saved, can be continued) and
-  the Claude Code sessions started in the vault's folder or below (read-only, with a "Copy resume command" button
-  for `claude --resume <id>`). Deep link: `?view=chats&chat=ask:<id>` or `chat=code:<uuid>`. A thread asked about
+  the Claude Code sessions started in the vault's folder or below (read-only here; "Continue in Terminal" opens
+  `claude --resume <id>` in a Terminal window in the folder it was started in, `POST /api/claude-run {"resume"}`,
+  and "Copy resume command" copies that line). Deep link: `?view=chats&chat=ask:<id>` or `chat=code:<uuid>`. A thread asked about
   a quiz question links back to its round ("Open the round at Q3"). Delete one with its trash button, or several
   with "Select". Deleting a Claude Code session removes its file from `~/.claude/projects/` (one written to in
   the last minute is refused: it may be open). From 1280 px wide the list sits in a rail on the left on every
@@ -35,7 +44,7 @@ API (all take `?vault=<id>`): `GET /api/vaults`, `GET /api/areas`, `GET /api/pro
 `GET|PUT /api/tasks`, `GET|PUT /api/bank/<area>`, `GET /api/round?id=current`,
 `GET /api/round?area=a,b&n=4&types=single`, `GET /api/round?due=due|more[&n=]`, `GET /api/due`, `POST /api/results` (with `"page": {"round", "answers"}`, kept in
 `.rounds/`), `GET /api/review?id=<round_id>` (`{"round", "answers", "results"}`), `GET /api/reviews` (the latest
-reopenable rounds), `POST /api/grade-open`, `POST /api/ungrade`, `GET /api/notes`
+reopenable rounds), `POST /api/grade-open`, `POST /api/ungrade`, `POST /api/claude-run`, `GET /api/plan`, `GET /api/notes`
 (the note tree), `GET /api/note?path=`, `GET /api/asset?path=` (embedded images), `POST /api/note-ref`
 (`{"area", "question"}` → the section that covers it), `POST /api/ask`, `GET /api/chats`,
 `GET /api/chat?source=ask|code&id=`, `POST /api/chat-delete` (`{"items": [{"source": "ask"|"code", "id"}]}` → `{"deleted", "errors"}`), `GET /api/widgets`,
@@ -146,7 +155,10 @@ The Quiz tab's **Due today** block shows today's due and new concepts, the overd
 (`GET /api/due`). **Start due round** asks one bank question per concept, the one asked longest ago, most overdue
 and weakest first, then today's new concepts (`GET /api/round?due=due`, up to `review.round_size`). **Keep going**
 (`?due=more`) brings the next new concepts, then early reviews. Due concepts with no bank question are listed
-under "ask Claude in /studyloop". Answers are graded and recorded like any bank round, and each one goes into
+in a fold-out with an editable `/studyloop-setup` prompt that asks for questions for them. **Run in Claude Code**
+(`POST /api/claude-run {"prompt"}`) opens a Terminal window in the vault's folder running `claude '<prompt>'`, an
+ordinary interactive session with its usual permission prompts; **Copy command** (`"launch": false`, or anywhere
+but macOS) copies that line instead. The page runs nothing else itself. Answers are graded and recorded like any bank round, and each one goes into
 `.reviews.jsonl`. The Progress tab lists every tested concept with its next review date (`schedule` and `reviews`
 in `GET /api/progress`).
 
