@@ -45,12 +45,14 @@ Everything stays on your machine as plain Markdown and JSON. The vault also open
  | slides, PDFs,    | /study- | notes per area   |  reads  | Quiz               |
  | old exams,       |-------->| question bank    |<------->| Notes              |
  | your own notes   |  vault  | concept trackers |  saves  | Progress           |
- +------------------+         +------------------+         | Question bank      |
-                                       ^                   +--------------------+
+ +------------------+         +------------------+         | Plan               |
+                                       ^                   | Chats              |
+                                       |                   | Question bank      |
+                                       |                   +--------------------+
                                        |  /studyloop: writes rounds,      |
                                        |  grades, records             | "Ask Claude",
-                              +------------------+                    | "Check with Claude"
-                              |   Claude Code    |<-------------------+
+                              +------------------+                    | "Check with Claude",
+                              |   Claude Code    |<-------------------+ "Run in Claude Code"
                               +------------------+
 ```
 
@@ -173,7 +175,7 @@ suggests a session, or you name one:
 | **Drill** | your open concepts again, rephrased in new contexts | `/studyloop drill my weak spots` |
 | **Area** | four questions on one topic | `/studyloop quiz me on persistence` |
 | **Exam simulation** | a mixed round in the shape of the real exam, open questions included | `/studyloop exam simulation` |
-| **Study plan** | splits your time into ~20-minute blocks weighted by exam weight × weakness, then runs them | `/studyloop I have 2 hours` |
+| **Study plan** | splits your time into ~20-minute blocks weighted by exam weight × weakness, then runs them; a plan over several days puts each to-do on a day in the Plan tab | `/studyloop I have 2 hours` |
 | **Progress** | a report from your trackers, no questions | `/studyloop how am I doing?` |
 
 **One round, step by step**
@@ -218,10 +220,11 @@ ask Claude.
 
 | Tab | What's there |
 |---|---|
-| **Quiz** | the round Claude wrote, today's due concepts (spaced repetition, paced by your exam date), practice rounds from the question bank (pick areas and question types), your to-do list |
+| **Quiz** | the round Claude wrote, today's due concepts (spaced repetition, paced by your exam date), practice rounds from the question bank (pick areas and question types), your to-do list. Due concepts with no bank question yet get a **Run in Claude Code** button that opens Claude Code with a prompt to write them |
 | **Notes** | every note in the vault, readable and searchable, with interactive widgets where Claude added them (step through code, try a formula) and an **Ask Claude** button above each note that opens a box docked at the bottom while you read |
 | **Progress** | share of tested concepts you got right last time (overall and per area), open concepts with what you mixed up, a daily streak |
-| **Plan** | every day until the exam: the reviews and new concepts it will bring, your to-dos for that day and an estimated time; give undated to-dos a day right there |
+| **Plan** | every day until the exam: the reviews and new concepts it will bring, your to-dos for that day and an estimated time. Today's row counts down as you answer and shows how many you've done; give undated to-dos a day right there |
+| **Chats** | your **Questions** (every Ask Claude thread, to read or continue) and, folded below, the **Claude Code** sessions run in this folder, read-only, with **Continue in Terminal** to pick one up |
 | **Question bank** | add, edit and delete bank questions per area |
 
 The page speaks the language of the subject you have open: a vault whose notes are in German gets German
@@ -234,6 +237,9 @@ nothing to set.
 |---|---|---|
 | Written by Claude (`/studyloop`) | Claude, after you type `done` | Claude |
 | Practice round from the bank | the page; open answers by you against the model answer, or by **Check with Claude** | the page |
+
+Clicked the wrong grade on an open answer? **Undo** next to it takes the grade back, tracker included, so you
+can grade it again.
 
 After grading, every question links to the note section that covers it, and **Ask Claude** answers follow-up
 questions about it. These buttons make one short call to the provider and model picked in the header:
@@ -266,6 +272,9 @@ page shows like any other question.
 
 - **Made for your course.** You get the exercise your exam actually uses, not a written answer standing in for it.
   Two examples ship with Studyloop: putting code in order (drag or keyboard) and filling a trace table.
+- **In notes too.** Where clicking through teaches more than text, a note can hold a widget, for example
+  stepping through code with its variables (a third example). Obsidian shows it as a code block that ends in
+  a plain sentence with the point, so the note still reads there.
 - **Reused.** One widget is one *kind* of exercise. Claude saves it in `question-bank/widgets/` and uses it again
   for new questions with different content, so the bank can hold them and you can practise them without Claude.
 - **Looks like the rest of the page.** Widgets take the page's fonts and colours, follow light and dark mode,
@@ -314,13 +323,15 @@ files, the button says so instead of overwriting them. Without git, run the inst
 
 ```
 StudyVault/
-  studyvault.json          areas, subject, scope, exam date
+  studyvault.json          areas, subject, scope, exam date, review settings
   Learning Dashboard.md    your rates per area (generated)
   00-Dashboard/            map of contents, Exam Blueprint, Quick Reference, Exam Traps
   01-…/ 02-…/              notes and one practice file per area
   concepts/<area>.md       concept tracker: every concept, attempts, open or solved, what you mixed up
   question-bank/           questions per area, plus rounds/, results/ and widgets/ (custom exercises)
-  tasks.json               study plan and to-do list
+  tasks.json               study plan and to-do list (a to-do can have a day and minutes)
+  .reviews.jsonl           every answer with its date, for spaced repetition
+  .rounds/  .chats/        submitted rounds (to reopen) and Ask Claude threads
 ```
 
 Read and edit the **notes** however you like, in Obsidian or any editor. Leave the **trackers, dashboard
