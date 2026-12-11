@@ -823,6 +823,11 @@ class App:
             elif not t.get("done") or not day:
                 unscheduled.append(t["id"])
         done = {t["id"] for t in tasks if t.get("done")}
+        if days and days[0]["date"] == today.isoformat():  # what today's work already did, so the row shows progress
+            mine = [e for e in self.v.review_entries() if e.get("date") == days[0]["date"]]
+            days[0]["answered"] = len(mine)
+            days[0]["answered_right"] = sum(1 for e in mine if e.get("correct"))
+            days[0]["tasks_done"] = sum(1 for i in days[0]["tasks"] if i in done)
         for d in days:
             open_ = [i for i in d["tasks"] if i not in done]
             d["untimed"] = sum(1 for i in open_ if not minutes[i])

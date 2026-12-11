@@ -28,10 +28,11 @@ It finds vaults at startup, so restart it after creating one. Port taken → it'
   (`review.minutes_per_question` × questions + the to-dos' minutes). The review counts are a forecast:
   `srs.forecast` replays the schedule 200 times (fixed seed, so the numbers stay put), each concept answered at
   its right-rate so far, and shows the average and, on busy days, the 90th percentile ("up to 30 if it goes
-  badly"). Today's numbers are exact (the same as Due today). Undated to-dos sit under "Not on a day yet",
+  badly"). Today's numbers are exact (the same as Due today) and count only what is left; the row
+  also shows how many answers were given today (`answered`, `answered_right` in `GET /api/plan`). Undated to-dos sit under "Not on a day yet",
   each with a day picker and a minutes box (`PUT /api/tasks`). `GET /api/plan`.
-- **Chats**: every chat of the vault, newest first: the Ask threads from the page (saved, can be continued) and
-  the Claude Code sessions started in the vault's folder or below (read-only here; "Continue in Terminal" opens
+- **Chats**: every chat of the vault, newest first, in two sections: **Questions**, the Ask threads from the page
+  (saved, can be continued), and **Claude Code** (folds, the page remembers it), the Claude Code sessions started in the vault's folder or below (read-only here; "Continue in Terminal" opens
   `claude --resume <id>` in a Terminal window in the folder it was started in, `POST /api/claude-run {"resume"}`,
   and "Copy resume command" copies that line). Deep link: `?view=chats&chat=ask:<id>` or `chat=code:<uuid>`. A thread asked about
   a quiz question links back to its round ("Open the round at Q3"). Delete one with its trash button, or several

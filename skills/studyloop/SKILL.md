@@ -65,7 +65,9 @@ notes behind every miss). Weight blocks by exam weight × weakness. Write the pl
 (`{"tasks": [{"id", "text", "done", "day", "minutes"}]}`; the page shows it as the To do list). For a plan over
 several days until the exam, give each to-do its `day` (`YYYY-MM-DD`) and, when you know it, `minutes`: the
 page's Plan tab then shows every day's to-dos next to the forecast reviews and new concepts, with an estimated
-time, so check that tab's load (`GET /api/plan` or the forecast in `status`) before stacking a day. Then run
+time, so check that tab's load (`GET /api/plan` or the forecast in `status`) before stacking a day. The page
+already counts each day's due reviews and new concepts, so a to-do's `minutes` covers only the work beyond
+them (an exam simulation, a drill, reading): don't add to-dos like "do today's due questions". Then run
 the blocks in order and tick them off. Stop when the user says pause; the tasks stay for next time.
 
 ## 3. Write the round

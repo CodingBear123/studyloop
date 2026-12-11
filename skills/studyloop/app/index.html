@@ -566,6 +566,16 @@ img.embed { display: block; margin: .5rem 0; }
 .cl-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 10px; }
 .btn--danger:not(:disabled) { color: var(--bad); border-color: var(--bad); }
 .btn:disabled { opacity: .5; cursor: default; }
+.cgroup + .cgroup { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cgroup__h, .cgroup > summary { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 0 10px; }
+.cgroup > summary { cursor: pointer; list-style: none; border-radius: var(--r-sm); }
+.cgroup > summary::-webkit-details-marker { display: none; }
+.cgroup > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cgroup h3 { font: 600 .75rem/1.4 var(--sans); color: var(--ink-2); }
+.cgroup .n { font-size: .75rem; color: var(--ink-3); }
+.cgroup .chev { width: 14px; height: 14px; margin-left: auto; color: var(--ink-3); transition: transform var(--fast); }
+.cgroup[open] .chev { transform: rotate(90deg); }
+.cgroup .empty { padding: 0 10px; font-size: .8125rem; }
 .cl-list ul, .rounds { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .crow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--r-sm); }
 .crow.is-picking { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 4px; padding-left: 8px; }
@@ -744,7 +754,7 @@ const say = plain => plain;
 let LANG = "en";
 const DE = {
   "Chats": "Chats", "Chat": "Chat", "Filter chats": "Chats filtern", "Pick a chat on the left.": "Wähle links einen Chat.",
-  "No chat matches.": "Kein Chat passt.", "Select": "Auswählen", "Done": "Fertig", "Select all": "Alle auswählen", "Select none": "Keine auswählen",
+  "No chat matches.": "Kein Chat passt.", "Questions": "Fragen", "Done for today": "Für heute erledigt", "No Claude Code sessions in this folder yet.": "Noch keine Claude-Code-Sitzungen in diesem Ordner.", "Select": "Auswählen", "Done": "Fertig", "Select all": "Alle auswählen", "Select none": "Keine auswählen",
   "Delete chat": "Chat löschen", "this chat": "diesen Chat", "Close the chat": "Chat schliessen", "Open chat": "Offener Chat",
   "The round wasn't saved, so it can't be reopened.": "Die Runde wurde nicht gespeichert und lässt sich nicht wieder öffnen.",
   "The Claude Code session is removed from Claude Code too: claude --resume can't open it anymore.": "Die Claude-Code-Sitzung wird auch aus Claude Code entfernt: claude --resume kann sie nicht mehr öffnen.",
@@ -835,6 +845,7 @@ const DE = {
   "That isn't a Claude model ID (they start with claude-)": "Das ist keine Claude-Modell-ID (die beginnen mit claude-)",
 };
 const DE_PAT = [
+  [/^None yet\. Use Ask (\S+) on a question or a note\.$/, "Noch keine. Frag $1 zu einer Frage oder Notiz."],
   [/^Claude Code session in (.*)\. Read-only here; Continue in Terminal picks it up in Claude Code\.$/, "Claude-Code-Sitzung in $1. Hier nur lesbar; „Im Terminal fortsetzen“ öffnet sie wieder in Claude Code."],
   [/^No chats yet\. Ask (\S+) about a question or a note, or run \/studyloop in this folder\.$/, "Noch keine Chats. Frag $1 zu einer Frage oder Notiz, oder starte /studyloop in diesem Ordner."],
   [/^Open the round at Q(\d+)$/, "Runde bei F$1 öffnen"], [/^(\d+) to grade$/, "$1 zu bewerten"], [/^Delete (\d+)$/, "$1 löschen"],
@@ -2119,15 +2130,17 @@ function paintPlan() {
     const items = d.tasks.map(id => byId[id]).filter(Boolean);
     const isToday = d.date === P.today, work = d.reviews + d.new;
     const bits = [];
-    if (d.reviews) bits.push(nOf(d.reviews, "review", "reviews", "Wiederholung", "Wiederholungen"));
+    if (d.reviews) bits.push(nOf(d.reviews, "review", "reviews", "Wiederholung", "Wiederholungen") + (isToday && d.answered ? (LANG === "de" ? " übrig" : " left") : ""));
     if (d.new) bits.push(nOf(d.new, "new concept", "new concepts", "neues Konzept", "neue Konzepte"));
     if (d.untimed) bits.push(LANG === "de" ? `+ ${d.untimed} ohne Zeitangabe` : `+ ${d.untimed} ${d.untimed === 1 ? "to-do" : "to-dos"} without a time`);
+    // today: what you already did, so the work you put in shows (the estimate only counts what is left)
+    const did = isToday && d.answered ? `<span class="meta pdid">${LANG === "de" ? `Heute ${d.answered} beantwortet, ${d.answered_right} richtig` : `${d.answered} answered today, ${d.answered_right} right`}</span>` : "";
     const busy = d.p90_reviews - d.reviews >= 3 ? `<span class="meta">${LANG === "de" ? `bis ${d.p90_reviews}, wenn es schlecht läuft` : `up to ${d.p90_reviews} if it goes badly`}</span>` : "";
     return `<li class="pday${isToday ? " is-today" : ""}${d.exam ? " is-exam" : ""}">
       <div class="when"><strong>${esc(dayName(d.date, P.today))}</strong><span class="meta">${esc(shortDate(d.date))}</span></div>
       <div class="load">${d.exam ? `<span class="chip chip--ask">${tr("Exam")}</span>`
         : `<div class="bar ${d.minutes ? "" : "none"}" role="img" aria-label="${esc(fmtMin(d.minutes))}">${d.minutes ? `<i data-l="${load(d.minutes)}" style="width:${Math.max(3, Math.round(100 * d.minutes / peak))}%"></i>` : ""}</div>
-        <span class="small">${bits.length ? esc(bits.join(" · ")) : tr("Nothing planned")}</span>${busy}`}</div>
+        <span class="small">${bits.length ? esc(bits.join(" · ")) : tr(did ? "Done for today" : "Nothing planned")}</span>${did}${busy}`}</div>
       <div class="mins">${d.exam ? "" : esc(fmtMin(d.minutes))}${isToday && work ? `<button class="btn btn--sm btn--mint" data-due="due"><svg aria-hidden="true"><use href="#i-play"/></svg>${tr("Start")}</button>` : ""}</div>
       ${items.length ? `<ul class="list ptasks">${items.map(t => planTaskHTML(t, P)).join("")}</ul>` : ""}</li>`;
   }).join("");
@@ -2503,17 +2516,29 @@ function paintChatList() {
   document.querySelectorAll("[data-cl-select]").forEach(b => { b.textContent = tr(chatsState.selecting ? "Done" : "Select"); b.setAttribute("aria-pressed", chatsState.selecting); });
   paintChatBar();
   const list = chatsState.list, ls = visibleChats();
-  const html = !list ? `<p class="meta"><span class="spin" aria-hidden="true"></span> Loading…</p>` : ls.length ? `<ul>${ls.map(c => {
+  const row = c => {
     const id = chatId(c), on = chatsState.sel.has(id);
     return `<li class="crow ${chatsState.selecting ? "is-picking" : ""} ${on ? "is-picked" : ""}">
       ${chatsState.selecting ? `<input type="checkbox" class="check" data-chat-pick="${esc(id)}" aria-label="${esc(tr("Select") + ": " + (c.title || ""))}" ${on ? "checked" : ""}>` : ""}
       <a href="#" data-chat-open="${esc(id)}" ${id === chatsState.open ? 'aria-current="page"' : ""}>
         <span class="ct">${esc(c.title || "(untitled)")}</span>
-        <span class="cm"><span class="chip ${c.source === "code" ? "chip--code" : "chip--ask"}">${c.source === "code" ? "Claude Code" : "Ask"}</span><span>${esc(fmtWhen(c.updated))}</span><span>${c.messages} ${c.messages === 1 ? "message" : "messages"}</span></span></a>
+        <span class="cm"><span>${esc(fmtWhen(c.updated))}</span><span>${c.messages} ${c.messages === 1 ? "message" : "messages"}</span></span></a>
       ${chatsState.selecting ? "" : `<button type="button" class="icon-btn crow__del" data-chat-del="${esc(id)}" aria-label="${esc(tr("Delete chat") + ": " + (c.title || ""))}"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>`}
-      ${c.round && c.round_saved && !chatsState.selecting ? `<a href="#" class="link-btn crow__round" data-chat-round="${esc(c.round)}" data-q="${c.q}">${tr(`Open the round at Q${c.q}`)}</a>` : ""}</li>`; }).join("")}</ul>`
+      ${c.round && c.round_saved && !chatsState.selecting ? `<a href="#" class="link-btn crow__round" data-chat-round="${esc(c.round)}" data-q="${c.q}">${tr(`Open the round at Q${c.q}`)}</a>` : ""}</li>`; };
+  // two sections: your questions (Ask threads) and the Claude Code sessions in this folder; the latter folds
+  const group = (src, title, empty) => {
+    const rows = ls.filter(c => (c.source === "code") === (src === "code"));
+    if (!rows.length && chatsState.filter.trim()) return "";
+    const inner = rows.length ? `<ul>${rows.map(row).join("")}</ul>` : `<p class="empty">${empty}</p>`;
+    return src === "code"
+      ? `<details class="cgroup" data-cl-group ${localStorage.getItem("studyloop.chats.code") === "closed" ? "" : "open"}><summary><h3>${title}</h3><span class="n">${rows.length}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>${inner}</details>`
+      : `<section class="cgroup"><div class="cgroup__h"><h3>${title}</h3><span class="n">${rows.length}</span></div>${inner}</section>`;
+  };
+  const html = !list ? `<p class="meta"><span class="spin" aria-hidden="true"></span> Loading…</p>` : ls.length
+    ? group("ask", tr("Questions"), ai("None yet. Use Ask {ai} on a question or a note.")) + group("code", "Claude Code", tr("No Claude Code sessions in this folder yet."))
     : `<p class="empty">${list.length ? "No chat matches." : ai("No chats yet. Ask {ai} about a question or a note, or run /studyloop in this folder.")}</p>`;
-  document.querySelectorAll("[data-cl-list]").forEach(el => { el.innerHTML = html; });
+  document.querySelectorAll("[data-cl-list]").forEach(el => { el.innerHTML = html;
+    el.querySelector("[data-cl-group]")?.addEventListener("toggle", e => localStorage.setItem("studyloop.chats.code", e.target.open ? "open" : "closed")); });
 }
 // Several chats at once; Claude Code sessions are removed from Claude Code's history too.
 async function deleteChats(ids) {
@@ -2567,7 +2592,7 @@ async function renderChats() {
   if (view !== "chats") return;
   const want = new URLSearchParams(location.search).get("chat");
   if (!chatsState.open && want) chatsState.open = want;
-  if (!chatsState.list.some(c => chatId(c) === chatsState.open)) chatsState.open = chatsState.list[0] ? chatId(chatsState.list[0]) : null;
+  if (!chatsState.list.some(c => chatId(c) === chatsState.open)) { const first = chatsState.list.find(c => c.source !== "code") || chatsState.list[0]; chatsState.open = first ? chatId(first) : null; }
   paintChatList(); paintChat($("#cbody"));
 }
 async function paintChat(body) {

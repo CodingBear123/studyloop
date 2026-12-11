@@ -476,6 +476,13 @@ class ServerTests(unittest.TestCase):
         mpq = r["minutes_per_question"]
         d = by["2026-12-12"]
         self.assertEqual(d["minutes"], round((d["reviews"] + d["new"]) * mpq + 90))
+        self.assertEqual((by["2026-12-10"]["answered"], by["2026-12-10"]["tasks_done"]), (0, 0))
+        with open(v.path / ".reviews.jsonl", "a") as f:  # today's answers show on today's row
+            for ok in (True, False, True):
+                f.write(json.dumps({"date": "2026-12-10", "area": "closures", "concept": "cells", "correct": ok}) + "\n")
+        t = self.app.study_plan(today)["days"][0]
+        self.assertEqual((t["answered"], t["answered_right"]), (3, 2))
+        self.assertNotIn("answered", self.app.study_plan(today)["days"][1])
 
     def test_taking_back_the_first_grade_removes_the_row(self):
         v = self.app.v
