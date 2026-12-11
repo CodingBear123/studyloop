@@ -59,7 +59,7 @@ if ($Here -and (Test-Path (Join-Path $Here "skills\studyloop\app\server.py"))) {
   if (Git-Ok -C $Dest pull --ff-only --quiet) { Ok "updated $Dest" } else { Warn "couldn't update $Dest, keeping the version there" }
   $Src = $Dest
 } elseif ((Get-Command git -ErrorAction SilentlyContinue) -and (Git-Ok clone --quiet "https://github.com/$Repo.git" "$Dest.new")) {
-  # a git checkout can update itself from the page (Update Studyloop button)
+  # a git checkout can update itself from the page (Update button)
   if (Test-Path $Dest) { Remove-Item $Dest -Recurse -Force }
   Move-Item "$Dest.new" $Dest
   $Src = $Dest; Ok "downloaded to $Dest"
@@ -67,8 +67,13 @@ if ($Here -and (Test-Path (Join-Path $Here "skills\studyloop\app\server.py"))) {
   if (Test-Path "$Dest.new") { Remove-Item "$Dest.new" -Recurse -Force }
   $zip = Join-Path $env:TEMP "studyloop.zip"
   $tmp = Join-Path $env:TEMP "studyloop-unpacked"
+  # note the commit, so the page can tell when GitHub has a newer one (a copy without git can't pull)
+  $Sha = ""
+  try { $Sha = (Invoke-RestMethod "https://api.github.com/repos/$Repo/commits/main" -Headers @{ Accept = "application/vnd.github.sha" } -UseBasicParsing).Trim() } catch { }
+  if ($Sha -notmatch '^[0-9a-f]{40}$') { $Sha = "" }
+  $Ref = if ($Sha) { $Sha } else { "refs/heads/main" }
   try {
-    Invoke-WebRequest "https://codeload.github.com/$Repo/zip/refs/heads/main" -OutFile $zip -UseBasicParsing
+    Invoke-WebRequest "https://codeload.github.com/$Repo/zip/$Ref" -OutFile $zip -UseBasicParsing
   } catch {
     Warn "Couldn't download $Repo. If the repository is private, download it as a ZIP from GitHub,"
     Warn "unpack it, and run install.ps1 from inside that folder."
@@ -78,6 +83,7 @@ if ($Here -and (Test-Path (Join-Path $Here "skills\studyloop\app\server.py"))) {
   Expand-Archive $zip $tmp -Force
   if (Test-Path $Dest) { Remove-Item $Dest -Recurse -Force }
   Move-Item (Get-ChildItem $tmp | Select-Object -First 1).FullName $Dest
+  if ($Sha) { Set-Content -Path (Join-Path $Dest ".studyloop-version") -Value $Sha -Encoding ascii }
   Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
   $Src = $Dest; Ok "downloaded to $Dest"
 }

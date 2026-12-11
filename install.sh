@@ -58,7 +58,11 @@ elif git --version >/dev/null 2>&1 && git clone --quiet "https://github.com/$REP
   ok "downloaded to $DEST"
 else
   rm -rf "$DEST.new"; mkdir -p "$DEST.new"
-  if curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" | tar -xz -C "$DEST.new" --strip-components 1; then
+  # note the commit, so the page can tell when GitHub has a newer one (a copy without git can't pull)
+  SHA="$(curl -fsSL -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/main" 2>/dev/null || true)"
+  case "$SHA" in *[!0-9a-f]* | "") SHA="" ;; esac
+  if curl -fsSL "https://codeload.github.com/$REPO/tar.gz/${SHA:-refs/heads/main}" | tar -xz -C "$DEST.new" --strip-components 1; then
+    [ ${#SHA} -eq 40 ] && printf '%s\n' "$SHA" > "$DEST.new/.studyloop-version"
     rm -rf "$DEST"; mv "$DEST.new" "$DEST"; SRC="$DEST"
     ok "downloaded to $DEST"
   else

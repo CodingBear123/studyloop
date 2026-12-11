@@ -1,20 +1,29 @@
 """Update Studyloop from the page: compare the git checkout with GitHub, pull, refresh copied skills, restart.
 
 Only a git checkout can update itself (the installers clone one when git is there). A copy that was
-downloaded as an archive says so and asks for the installer instead. Standard library only.
+downloaded as an archive asks GitHub whether there is a newer version and, if so, points to the installer.
+Standard library only.
 """
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]  # app -> study -> skills -> repository
 SKILLS = ("studyloop", "studyloop-setup")
 OLD_SKILLS = {"study": "studyloop", "study-vault": "studyloop-setup"}  # names before 2026-11-25
 MARKERS = (".studyloop", ".claude-study-tool")  # left in skill copies by install.ps1 (old name too)
+GITHUB = "CodingBear123/studyloop"
+VERSION_FILE = ".studyloop-version"  # the commit an installer downloaded as an archive (no .git)
+INSTALL = {"win32": "irm https://raw.githubusercontent.com/CodingBear123/studyloop/main/install.ps1 | iex"}
+INSTALL_SH = "curl -fsSL https://raw.githubusercontent.com/CodingBear123/studyloop/main/install.sh | sh"
 CHECK_EVERY = 3600  # seconds between fetches from GitHub; "check now" skips the wait
 _lock = threading.Lock()
 _cache = {"at": 0.0, "info": None}
@@ -38,11 +47,57 @@ def last_line(text):
     return lines[-1] if lines else text
 
 
+def fetch_json(url, timeout=8):
+    """GitHub's API, without a login (60 calls an hour is plenty for one check an hour)."""
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "studyloop"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def install_command():
+    return INSTALL.get(sys.platform, INSTALL_SH)
+
+
+def _local_date():
+    """When the newest file of this copy was made: GitHub's archives give every file the commit's date."""
+    newest = 0.0
+    for p in (REPO / "skills").rglob("*"):
+        if p.is_file() and "__pycache__" not in p.parts:
+            newest = max(newest, p.stat().st_mtime)
+    return datetime.fromtimestamp(newest, timezone.utc) if newest else None
+
+
+def _check_archive(base):
+    """A copy without git: what GitHub's main has that it doesn't, from the commit the installer noted, else
+    from the date of its files. It can't pull, so it only says how to get the new version."""
+    reason = ("This copy wasn't installed with git, so it can't update itself. Run the installer again to get "
+              "the newest version; your vaults stay as they are.")
+    out = {**base, "reason": reason, "install_command": install_command(), "archive": True}
+    vf = REPO / VERSION_FILE
+    sha = vf.read_text(encoding="utf-8").strip() if vf.is_file() else ""
+    try:
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            r = fetch_json(f"https://api.github.com/repos/{GITHUB}/compare/{sha}...main")
+            behind = int(r.get("ahead_by") or 0)
+            changes = [c["commit"]["message"].splitlines()[0] for c in r.get("commits", [])][::-1]
+        else:
+            since = _local_date()
+            if since is None:
+                return out
+            stamp = (since.replace(microsecond=0)).isoformat().replace("+00:00", "Z")
+            commits = fetch_json(f"https://api.github.com/repos/{GITHUB}/commits?sha=main&since={stamp}&per_page=30")
+            # a file dated exactly at the commit means that commit is already here
+            commits = [c for c in commits if c["commit"]["committer"]["date"] > stamp]
+            behind, changes = len(commits), [c["commit"]["message"].splitlines()[0] for c in commits]
+    except Exception:  # offline, rate-limited, or GitHub answered something else: say nothing
+        return out
+    return {**out, "behind": behind, "changes": changes[:8], "available": behind > 0}
+
+
 def _check():
     base = {"available": False, "can_update": False, "behind": 0, "changes": [], "reason": ""}
     if not (REPO / ".git").exists():
-        return {**base, "reason": "This copy wasn't installed with git, so it can't update itself. "
-                                  "Run the installer again to get the newest version."}
+        return _check_archive(base)
     if not shutil.which("git"):
         return {**base, "reason": "git isn't installed, so Studyloop can't update itself."}
     code, out = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")

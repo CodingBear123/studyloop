@@ -754,7 +754,7 @@ const say = plain => plain;
 let LANG = "en";
 const DE = {
   "Chats": "Chats", "Chat": "Chat", "Filter chats": "Chats filtern", "Pick a chat on the left.": "Wähle links einen Chat.",
-  "No chat matches.": "Kein Chat passt.", "Questions": "Fragen", "Done for today": "Für heute erledigt", "No Claude Code sessions in this folder yet.": "Noch keine Claude-Code-Sitzungen in diesem Ordner.", "Select": "Auswählen", "Done": "Fertig", "Select all": "Alle auswählen", "Select none": "Keine auswählen",
+  "No chat matches.": "Kein Chat passt.", "Questions": "Fragen", "New version": "Neue Version", "This copy wasn't installed with git, so it can't update itself. Run the installer again to get the newest version; your vaults stay as they are.": "Diese Kopie wurde nicht mit git installiert und kann sich nicht selbst aktualisieren. Führe den Installer noch einmal aus, um die neueste Version zu bekommen; deine Vaults bleiben, wie sie sind.", "Run this in a terminal:": "Führe das in einem Terminal aus:", "Done for today": "Für heute erledigt", "No Claude Code sessions in this folder yet.": "Noch keine Claude-Code-Sitzungen in diesem Ordner.", "Select": "Auswählen", "Done": "Fertig", "Select all": "Alle auswählen", "Select none": "Keine auswählen",
   "Delete chat": "Chat löschen", "this chat": "diesen Chat", "Close the chat": "Chat schliessen", "Open chat": "Offener Chat",
   "The round wasn't saved, so it can't be reopened.": "Die Runde wurde nicht gespeichert und lässt sich nicht wieder öffnen.",
   "The Claude Code session is removed from Claude Code too: claude --resume can't open it anymore.": "Die Claude-Code-Sitzung wird auch aus Claude Code entfernt: claude --resume kann sie nicht mehr öffnen.",
@@ -2653,8 +2653,11 @@ async function checkUpdate() {
   if (!u.available) { b.hidden = true; return; }
   const n = u.behind === 1 ? "1 change" : `${u.behind} changes`;
   b.hidden = false;
+  // a copy without git can't pull: a quiet link that says how to get the new version instead
+  if (u.archive) { b.textContent = tr("New version"); b.classList.remove("btn--mint"); }
   b.title = `${n} on GitHub` + (u.changes.length ? ":\n" + u.changes.map(c => "• " + c).join("\n") : "") + (u.reason ? "\n\n" + u.reason : "");
   b.onclick = async () => {
+    if (u.archive && u.install_command) return prompt(tr(u.reason) + "\n\n" + tr("Run this in a terminal:"), u.install_command);
     if (!u.can_update) return alert(u.reason);
     if (!confirm(`Update Studyloop (${n})? The page reloads when it's done; nothing in your vaults changes.`)) return;
     b.disabled = true; b.textContent = "Updating…";

@@ -310,12 +310,13 @@ On Windows, or without the command on your PATH, run the launcher with the same 
 
 ## Updating
 
-When GitHub has a newer version, an **Update Studyloop** button appears in the page header (hover it to see
+When GitHub has a newer version, an **Update** button appears in the page header (hover it to see
 what changed). One click pulls the update, refreshes the skills, and restarts the page. Your vaults are never
 touched. The page checks at most once an hour.
 
 This needs a git checkout, which the installer makes when git is installed. If you changed Studyloop's own
-files, the button says so instead of overwriting them. Without git, run the installer again.
+files, the button says so instead of overwriting them. A copy installed without git can't update itself: it
+shows a quiet **New version** button instead, which gives you the installer command to run again.
 
 ---
 

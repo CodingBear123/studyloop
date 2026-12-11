@@ -1312,10 +1312,37 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual((self.mine / "skills/studyloop/SKILL.md").read_text(), "my edit")
 
     def test_not_a_git_checkout(self):
-        self.up.REPO = Path(self.tmp.name) / "plain"
-        st = self.up.status(force=True)
-        self.assertFalse(st["can_update"])
-        self.assertIn("installer", st["reason"])
+        plain = Path(self.tmp.name) / "plain"
+        self.up.REPO = plain
+        asked, real = [], self.up.fetch_json
+        self.up.fetch_json = lambda url: asked.append(url) or self.answer(url)
+        try:
+            st = self.up.status(force=True)  # nothing to date it by: no notice, and no call to GitHub
+            self.assertEqual((st["can_update"], st["available"], asked), (False, False, []))
+            self.assertIn("installer", st["reason"])
+            (plain / "skills").mkdir(parents=True)  # an unpacked archive: files carry the commit's date
+            (plain / "skills" / "x.md").write_text("x")
+            stamp = 1_765_000_000  # 2025-12-06T05:46:40Z
+            os.utime(plain / "skills" / "x.md", (stamp, stamp))
+            st = self.up.status(force=True)
+            self.assertIn("since=2025-12-06T05:46:40Z", asked[-1])
+            self.assertEqual((st["available"], st["can_update"], st["behind"], st["changes"]), (True, False, 1, ["Newer"]))
+            self.assertTrue(st["install_command"])
+            (plain / ".studyloop-version").write_text("a" * 40 + "\n")  # the commit the installer noted
+            st = self.up.status(force=True)
+            self.assertIn("/compare/" + "a" * 40 + "...main", asked[-1])
+            self.assertEqual((st["behind"], st["changes"]), (2, ["Second", "First"]))
+            self.up.fetch_json = lambda url: (_ for _ in ()).throw(OSError("offline"))
+            self.assertFalse(self.up.status(force=True)["available"])  # offline: no notice, no error
+        finally:
+            self.up.fetch_json = real
+
+    @staticmethod
+    def answer(url):
+        c = lambda msg, when="2025-12-06T05:46:40Z": {"commit": {"message": msg + "\n\nbody", "committer": {"date": when}}}
+        if "/compare/" in url:
+            return {"ahead_by": 2, "commits": [c("First"), c("Second")]}
+        return [c("Newer", "2025-12-07T10:00:00Z"), c("Already here")]  # the second is the copy's own commit
 
     def test_windows_skill_copies_are_refreshed(self):
         home = Path(self.tmp.name) / "home"
